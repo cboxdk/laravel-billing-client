@@ -6,6 +6,7 @@ namespace Cbox\Billing\Client\Testing;
 
 use Cbox\Billing\Client\Contracts\BundleTransport;
 use Cbox\Billing\Client\Contracts\CouponCheckoutTransport;
+use Cbox\Billing\Client\Contracts\HostedSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSubscriptionTransport;
 use Cbox\Billing\Client\Contracts\InvoiceTransport;
@@ -113,7 +114,7 @@ use Illuminate\Http\Client\Request;
  * {@see requireProvisionedOrganizations()} to also refuse a subscribe or checkout for an
  * organization that was never provisioned, as the server does.
  */
-class FakeManagementTransport implements BundleTransport, CouponCheckoutTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OrganizationProfileTransport, OrganizationReadTransport, PortalSectionTransport, ResourceLimitTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
+class FakeManagementTransport implements BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OrganizationProfileTransport, OrganizationReadTransport, PortalSectionTransport, ResourceLimitTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
 {
     use InteractsWithResourceLimits;
 
@@ -554,14 +555,14 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
         return $this->wire()->createOneOffCheckoutSession($org, $items, $returnUrl, $reference, $idempotencyKey, $currency);
     }
 
-    public function createCheckoutSession(string $org, string $plan, string $returnUrl, ?string $currency = null, ?string $idempotencyKey = null, ?string $coupon = null): CheckoutSession
+    public function createCheckoutSession(string $org, string $plan, string $returnUrl, ?string $currency = null, ?string $idempotencyKey = null, ?string $coupon = null, ?int $seats = null, ?string $cancelUrl = null): CheckoutSession
     {
-        return $this->wire()->createCheckoutSession($org, $plan, $returnUrl, $currency, $idempotencyKey, $coupon);
+        return $this->wire()->createCheckoutSession($org, $plan, $returnUrl, $currency, $idempotencyKey, $coupon, $seats, $cancelUrl);
     }
 
-    public function createPortalSession(string $org, string $returnUrl, ?string $idempotencyKey = null, ?PortalSection $section = null, ?string $invoice = null, ?string $subscription = null): PortalSession
+    public function createPortalSession(string $org, string $returnUrl, ?string $idempotencyKey = null, ?PortalSection $section = null, ?string $invoice = null, ?string $subscription = null, bool $allProducts = false): PortalSession
     {
-        return $this->wire()->createPortalSession($org, $returnUrl, $idempotencyKey, $section, $invoice, $subscription);
+        return $this->wire()->createPortalSession($org, $returnUrl, $idempotencyKey, $section, $invoice, $subscription, $allProducts);
     }
 
     public function createSetupIntent(string $org): SetupIntent
@@ -1407,6 +1408,11 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
             PortalSection::BillingDetails => $base.'/settings#billing-details',
             PortalSection::PendingPayment => $base.'/invoices/'.rawurlencode($this->string($payload, 'invoice') !== '' ? $this->string($payload, 'invoice') : 'latest-'.$this->string($payload, 'subscription')).'/pay?then=return',
         };
+
+        // Billing lists every product's subscriptions on these two pages when asked (`?all=1`).
+        if (($payload['all_products'] ?? false) === true && in_array($section, [PortalSection::Overview, PortalSection::Subscriptions], true)) {
+            $url .= '?all=1';
+        }
 
         return FakeResponse::json([
             'url' => $url,

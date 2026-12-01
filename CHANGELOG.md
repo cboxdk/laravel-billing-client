@@ -6,6 +6,23 @@ release may change behaviour, and every such change is listed with an upgrade no
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-01
+
+Hosted sessions scoped to the product and the plan's seats. Additive: a call without the new
+arguments sends exactly what it did before, so `^0.7` keeps resolving and no code change is needed.
+
+### Added
+
+- `createCheckoutSession(..., ?int $seats = null, ?string $cancelUrl = null)`: sends `seats` (the
+  base seats to buy, within the plan's `min_seats`–`max_seats`; outside is a `BillingRefused`
+  with `code: seats_out_of_range`) and `cancel_url` (the page's "Back to {product}" link). Seats
+  below 1 throw `InvalidArgumentException` before any request.
+- `createPortalSession(..., bool $allProducts = false)`: sends `all_products: true`, so the portal
+  lists every product's subscriptions instead of only the session's product.
+- `Contracts\HostedSessionTransport`, implemented by the HTTP transport and the fake; a custom
+  transport without it gets an `UnsupportedOperation` only when a call uses the new arguments.
+  Needs Cbox Billing with cboxdk/cbox-billing#473; an older Billing ignores the fields.
+
 ## [0.7.0] - 2026-11-27
 
 Read an organization's meter limits from Billing without waiting on it. Additive: nothing
