@@ -180,8 +180,8 @@ Like the enforcement path, the network lives behind one contract — `Management
 | `invoices($org)` | `GET /v1/invoices/{org}` |
 | `createInvoice($org, $invoice, $idempotencyKey)` ² | `POST /v1/invoices/{org}` |
 | `invoice($org, $number)` ² | `GET /v1/invoices/{org}/{number}` |
-| `createCheckoutSession($org, $plan, $returnUrl, ?$currency, ?$idempotencyKey, ?$coupon)` ⁵ | `POST /v1/checkout-sessions` |
-| `createPortalSession($org, $returnUrl, ?$idempotencyKey, ?$section, ?$invoice, ?$subscription)` ³ | `POST /v1/portal-sessions` |
+| `createCheckoutSession($org, $plan, $returnUrl, ?$currency, ?$idempotencyKey, ?$coupon, ?$seats, ?$cancelUrl)` ⁵ ⁶ | `POST /v1/checkout-sessions` |
+| `createPortalSession($org, $returnUrl, ?$idempotencyKey, ?$section, ?$invoice, ?$subscription, $allProducts = false)` ³ ⁶ | `POST /v1/portal-sessions` |
 | `createSetupIntent($org)` | `POST /v1/setup-intents` |
 | `createPaymentIntent($org, ?$reference, ?$amountMinor, ?$currency)` | `POST /v1/payment-intents` |
 | `paymentMethods($org)` | `GET /v1/payment-methods/{org}` |
@@ -205,6 +205,13 @@ rule as ¹.
 
 ⁵ `coupon` was added in 0.6.3 on a separate contract, `CouponCheckoutTransport`: only a call that
 passes a code needs it. See [apply a promo code](../cookbook/hosted-checkout.md#apply-a-promo-code).
+
+⁶ `seats`, `cancelUrl` and `allProducts` were added in 0.7.1 on a separate contract,
+`HostedSessionTransport`: only a call that passes one needs it. `seats` buys that many base seats,
+within the plan's `min_seats`–`max_seats` (a count outside is a `BillingRefused`,
+`code: seats_out_of_range`); left out, Billing starts at `min_seats`. `cancelUrl` adds a
+"Back to {product}" link to the checkout. The portal shows only the session's product with a link
+to the rest; `allProducts: true` opens on every product's subscriptions.
 
 Every call authenticates with the configured bearer token. The transport is **bound only
 when a base URL and token are configured** — otherwise the host binds its own (e.g. the

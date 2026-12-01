@@ -6,6 +6,7 @@ namespace Cbox\Billing\Client\Http;
 
 use Cbox\Billing\Client\Contracts\BundleTransport;
 use Cbox\Billing\Client\Contracts\CouponCheckoutTransport;
+use Cbox\Billing\Client\Contracts\HostedSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSubscriptionTransport;
 use Cbox\Billing\Client\Contracts\InvoiceTransport;
@@ -80,7 +81,7 @@ use Throwable;
  * value pulled off the wire is validated and cast explicitly; a missing or wrong-typed
  * required field is a malformed response, not a silent default.
  */
-class HttpManagementTransport implements BundleTransport, CouponCheckoutTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OneOffQuoteTransport, OrganizationProfileTransport, OrganizationReadTransport, PortalSectionTransport, ResourceLimitTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
+class HttpManagementTransport implements BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OneOffQuoteTransport, OrganizationProfileTransport, OrganizationReadTransport, PortalSectionTransport, ResourceLimitTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
 {
     public function __construct(
         private readonly HttpFactory $http,
@@ -747,9 +748,13 @@ class HttpManagementTransport implements BundleTransport, CouponCheckoutTranspor
         );
     }
 
-    public function createCheckoutSession(string $org, string $plan, string $returnUrl, ?string $currency = null, ?string $idempotencyKey = null, ?string $coupon = null): CheckoutSession
+    public function createCheckoutSession(string $org, string $plan, string $returnUrl, ?string $currency = null, ?string $idempotencyKey = null, ?string $coupon = null, ?int $seats = null, ?string $cancelUrl = null): CheckoutSession
     {
         $path = '/checkout-sessions';
+
+        if ($seats !== null && $seats < 1) {
+            throw new InvalidArgumentException('A checkout buys at least one seat.');
+        }
 
         /** @var array<string, mixed> $payload */
         $payload = ['org' => $org, 'plan' => $plan, 'return_url' => $returnUrl];
@@ -763,6 +768,15 @@ class HttpManagementTransport implements BundleTransport, CouponCheckoutTranspor
             $payload['coupon'] = $coupon;
         }
 
+        // Likewise since 0.7.1: the seats to buy and the page's way back to the app.
+        if ($seats !== null) {
+            $payload['seats'] = $seats;
+        }
+
+        if ($cancelUrl !== null) {
+            $payload['cancel_url'] = $cancelUrl;
+        }
+
         $body = $this->postWithHeaders($path, $payload, $this->sessionHeaders($idempotencyKey));
         $raw = is_array($body['checkout_session'] ?? null) ? $body['checkout_session'] : $body;
 
@@ -772,10 +786,17 @@ class HttpManagementTransport implements BundleTransport, CouponCheckoutTranspor
         );
     }
 
-    public function createPortalSession(string $org, string $returnUrl, ?string $idempotencyKey = null, ?PortalSection $section = null, ?string $invoice = null, ?string $subscription = null): PortalSession
+    public function createPortalSession(string $org, string $returnUrl, ?string $idempotencyKey = null, ?PortalSection $section = null, ?string $invoice = null, ?string $subscription = null, bool $allProducts = false): PortalSession
     {
         $path = '/portal-sessions';
-        $body = $this->postWithHeaders($path, self::portalPayload($org, $returnUrl, $section, $invoice, $subscription), $this->sessionHeaders($idempotencyKey));
+        $payload = self::portalPayload($org, $returnUrl, $section, $invoice, $subscription);
+
+        // Only sent when asked (0.7.1): without it Billing shows the session's product only.
+        if ($allProducts) {
+            $payload['all_products'] = true;
+        }
+
+        $body = $this->postWithHeaders($path, $payload, $this->sessionHeaders($idempotencyKey));
         $raw = is_array($body['portal_session'] ?? null) ? $body['portal_session'] : $body;
 
         return new PortalSession(url: $this->stringField($raw, 'url', $path));

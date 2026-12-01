@@ -6,6 +6,7 @@ namespace Cbox\Billing\Client;
 
 use Cbox\Billing\Client\Contracts\BundleTransport;
 use Cbox\Billing\Client\Contracts\CouponCheckoutTransport;
+use Cbox\Billing\Client\Contracts\HostedSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSubscriptionTransport;
 use Cbox\Billing\Client\Contracts\InvoiceTransport;
@@ -521,11 +522,26 @@ class BillingManagement
      * will not apply with a 422 ({@see BillingRefused}), so the URL is only minted for a code that
      * discounts. A blank code counts as none. A call without it is exactly the call before 0.6.3.
      *
+     * `seats` (since 0.7.1) is how many base seats to buy, within the plan's `min_seats` and
+     * `max_seats`; Billing starts at `min_seats` without it and refuses a count outside the range
+     * with a 422 (`code: seats_out_of_range`). `cancelUrl` gives the hosted page a "Back to
+     * {product}" link for a customer who leaves without paying. Left out, neither is sent.
+     *
      * @throws UnsupportedOperation an idempotency key or coupon asked of a transport without the contract for it
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
      */
-    public function createCheckoutSession(string $org, string $plan, string $returnUrl, ?string $currency = null, ?string $idempotencyKey = null, ?string $coupon = null): CheckoutSession
+    public function createCheckoutSession(string $org, string $plan, string $returnUrl, ?string $currency = null, ?string $idempotencyKey = null, ?string $coupon = null, ?int $seats = null, ?string $cancelUrl = null): CheckoutSession
     {
+        if ($seats !== null || $cancelUrl !== null) {
+            if (! $this->transport instanceof HostedSessionTransport) {
+                throw UnsupportedOperation::missingContract($this->transport, HostedSessionTransport::class, __FUNCTION__);
+            }
+
+            $code = $coupon !== null && trim($coupon) !== '' ? trim($coupon) : null;
+
+            return $this->transport->createCheckoutSession($org, $plan, $returnUrl, $currency, $idempotencyKey, $code, $seats, $cancelUrl);
+        }
+
         if ($coupon !== null && trim($coupon) !== '') {
             if (! $this->transport instanceof CouponCheckoutTransport) {
                 throw UnsupportedOperation::missingContract($this->transport, CouponCheckoutTransport::class, __FUNCTION__);
@@ -557,12 +573,28 @@ class BillingManagement
      * `billing_invoice={number}` added. Only the fields given are sent, and a call without them
      * is exactly the call before 0.6.1.
      *
+     * Billing shows only the product the session is opened for (a product-bound token's own) and
+     * links to the rest. `allProducts` (since 0.7.1) opens on every product's subscriptions.
+     *
      * @throws InvalidArgumentException an unknown section, `PendingPayment` without an invoice or subscription, or either without `PendingPayment`
      * @throws UnsupportedOperation a section asked of a transport that does not implement PortalSectionTransport
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
      */
-    public function createPortalSession(string $org, string $returnUrl, ?string $idempotencyKey = null, PortalSection|string|null $section = null, ?string $invoice = null, ?string $subscription = null): PortalSession
+    public function createPortalSession(string $org, string $returnUrl, ?string $idempotencyKey = null, PortalSection|string|null $section = null, ?string $invoice = null, ?string $subscription = null, bool $allProducts = false): PortalSession
     {
+        if ($allProducts) {
+            if (! $this->transport instanceof HostedSessionTransport) {
+                throw UnsupportedOperation::missingContract($this->transport, HostedSessionTransport::class, __FUNCTION__);
+            }
+
+            if (is_string($section)) {
+                $section = PortalSection::tryFrom($section)
+                    ?? throw new InvalidArgumentException("Unknown portal section [{$section}].");
+            }
+
+            return $this->transport->createPortalSession($org, $returnUrl, $idempotencyKey, $section, $invoice, $subscription, true);
+        }
+
         if ($section !== null || $invoice !== null || $subscription !== null) {
             if (! $this->transport instanceof PortalSectionTransport) {
                 throw UnsupportedOperation::missingContract($this->transport, PortalSectionTransport::class, __FUNCTION__);
