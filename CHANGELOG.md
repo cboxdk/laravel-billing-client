@@ -6,6 +6,10 @@ release may change behaviour, and every such change is listed with an upgrade no
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-02
+
+The seats a subscription buys, read and changed. Additive: `^0.7` keeps resolving.
+
 ### Added
 
 - `Subscription::$seats`: the base seats the organization bought, read from the management API's
