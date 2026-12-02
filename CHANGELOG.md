@@ -6,6 +6,13 @@ release may change behaviour, and every such change is listed with an upgrade no
 
 ## [Unreleased]
 
+### Added
+
+- `Subscription::$seats`: the base seats the organization bought, read from the management API's
+  `seats` and kept by `KeptSubscriptions`, so an app can hold its members to them. An older Billing
+  or a kept copy from before reads as 1. The fake carries it through plan changes, cancels and
+  reactivations, and `withSubscription()` takes it like any other field.
+
 ## [0.7.1] - 2026-12-01
 
 Hosted sessions scoped to the product and the plan's seats. Additive: a call without the new

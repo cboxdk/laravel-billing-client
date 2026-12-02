@@ -28,6 +28,8 @@ use DateTimeImmutable;
  *
  * Since 0.6.3 it carries `id`, Billing's public id (`sub_…`). An empty string means the server
  * sent no id (an older Billing).
+ *
+ * Since 0.7.2 it carries the base `seats` bought. An older server omits it: it reads as 1.
  */
 readonly class Subscription
 {
@@ -46,6 +48,7 @@ readonly class Subscription
         public ?SubscriptionBundle $bundle = null,
         public ?RecurringPrice $recurring = null,
         public string $id = '',
+        public int $seats = 1,
     ) {}
 
     /** True while the subscription is in a free trial. */

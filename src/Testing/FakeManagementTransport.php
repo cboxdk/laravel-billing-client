@@ -888,6 +888,7 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
             discount: $current->discount,
             organizationRef: $current->organizationRef,
             bundle: $current->bundle,
+            seats: $current->seats,
         );
         $this->record($org, $this->subscriptions[$org]);
         $due = $preview['due_now_minor'] ?? 0;
@@ -932,6 +933,7 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
             trialEndsAt: $current->trialEndsAt,
             pendingChange: $current->pendingChange,
             bundle: $current->bundle,
+            seats: $current->seats,
         );
 
         if ($atPeriodEnd) {
@@ -1025,6 +1027,7 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
             discount: $current->discount,
             organizationRef: $current->organizationRef,
             bundle: $current->bundle,
+            seats: $current->seats,
         );
 
         $this->subscriptions[$org] = $reactivated;
@@ -1531,7 +1534,7 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
             'paused' => $subscription->isPaused(),
             'pause_reason' => $subscription->pauseReason,
             'discount' => $this->presentDiscount($subscription->discount),
-            'seats' => 1,
+            'seats' => $subscription->seats,
             'period_start' => $this->date($subscription->periodStart),
             'period_end' => $this->date($subscription->periodEnd),
             'renews_at' => $this->date($subscription->renewsAt),
@@ -1592,7 +1595,7 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
             'status' => $subscription->status,
             'paused' => $subscription->isPaused(),
             'pause_reason' => $subscription->pauseReason,
-            'seats' => 1,
+            'seats' => $subscription->seats,
             'period_start' => $this->date($subscription->periodStart),
             'period_end' => $this->date($subscription->periodEnd),
             'cancel_at_period_end' => $canceledAt === null && $subscription->cancelsAtPeriodEnd(),

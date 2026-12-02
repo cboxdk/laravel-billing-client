@@ -48,6 +48,7 @@ class SubscriptionPayload
             bundle: BundlePayload::subscriptionBundle($raw['bundle'] ?? null, $path),
             recurring: TaxPayload::recurring($raw['recurring'] ?? null),
             id: WireId::from($raw['id'] ?? null) ?? '',
+            seats: is_int($raw['seats'] ?? null) && $raw['seats'] >= 1 ? $raw['seats'] : 1,
         );
     }
 
@@ -140,6 +141,7 @@ class SubscriptionPayload
             'organization_ref' => $subscription->organizationRef,
             'pause_reason' => $subscription->pauseReason,
             'paused' => $subscription->paused,
+            'seats' => $subscription->seats,
             'trial_ends_at' => self::format($subscription->trialEndsAt),
             'pending_change' => $subscription->pendingChange === null ? null : [
                 'plan' => $subscription->pendingChange->plan,
