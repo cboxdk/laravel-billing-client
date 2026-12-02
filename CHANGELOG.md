@@ -6,6 +6,22 @@ release may change behaviour, and every such change is listed with an upgrade no
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-02
+
+The plan change opened in the portal, already filled in. Additive: `^0.7` keeps resolving.
+
+### Added
+
+- `openPlanChange($org, $plan, $returnUrl, $seats, $coupon)`: `POST /v1/portal-sessions` with
+  `section: subscriptions`, `plan`, `seats` and `coupon`. The portal opens on the organization's
+  subscription with the change to the plan chosen, the users and the promo code filled in and
+  priced, for the customer to confirm, and takes a first card there. For an organization that
+  already subscribes (a free plan included), where a checkout is refused with a 409. Billing
+  refuses with a 422 and a `code`: `plan_not_selectable` (no live subscription to change, or a
+  plan it cannot change to), `seats_out_of_range` (with `min_seats` and `max_seats`),
+  `seats_not_per_user`, `coupon_invalid`. Behind the new `Contracts\PlanChangeSessionTransport`; the HTTP
+  transport and the fake implement it.
+
 ## [0.7.2] - 2026-12-02
 
 The seats a subscription buys, read and changed. Additive: `^0.7` keeps resolving.

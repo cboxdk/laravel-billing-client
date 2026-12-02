@@ -14,6 +14,7 @@ use Cbox\Billing\Client\Contracts\ManagementTransport;
 use Cbox\Billing\Client\Contracts\OneOffCheckoutTransport;
 use Cbox\Billing\Client\Contracts\OrganizationProfileTransport;
 use Cbox\Billing\Client\Contracts\OrganizationReadTransport;
+use Cbox\Billing\Client\Contracts\PlanChangeSessionTransport;
 use Cbox\Billing\Client\Contracts\PortalSectionTransport;
 use Cbox\Billing\Client\Contracts\ResourceLimitTransport;
 use Cbox\Billing\Client\Contracts\SeatTransport;
@@ -116,7 +117,7 @@ use Illuminate\Http\Client\Request;
  * {@see requireProvisionedOrganizations()} to also refuse a subscribe or checkout for an
  * organization that was never provisioned, as the server does.
  */
-class FakeManagementTransport implements BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OrganizationProfileTransport, OrganizationReadTransport, PortalSectionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
+class FakeManagementTransport implements BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
 {
     use InteractsWithResourceLimits;
 
@@ -654,6 +655,11 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
             $method === 'DELETE' && $count === 3 && $resource === 'payment-methods' => $this->destroyPaymentMethod($segments[1], (string) $action),
             default => FakeResponse::json(['message' => 'Not Found'], 404),
         };
+    }
+
+    public function openPlanChange(string $org, string $plan, string $returnUrl, ?int $seats = null, ?string $coupon = null, ?string $idempotencyKey = null): PortalSession
+    {
+        return $this->wire()->openPlanChange($org, $plan, $returnUrl, $seats, $coupon, $idempotencyKey);
     }
 
     private function wire(): HttpManagementTransport
@@ -1482,6 +1488,14 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
             PortalSection::BillingDetails => $base.'/settings#billing-details',
             PortalSection::PendingPayment => $base.'/invoices/'.rawurlencode($this->string($payload, 'invoice') !== '' ? $this->string($payload, 'invoice') : 'latest-'.$this->string($payload, 'subscription')).'/pay?then=return',
         };
+
+        // The plan change, filled in (0.7.3): Billing's own query (plan, seats, coupon) and anchor.
+        if (is_string($payload['plan'] ?? null)) {
+            return FakeResponse::json([
+                'url' => $url.'?'.http_build_query(array_filter(['plan' => $payload['plan'], 'seats' => $payload['seats'] ?? null, 'coupon' => $payload['coupon'] ?? null], static fn (mixed $value): bool => $value !== null)).'#plan',
+                'expires_at' => $this->date((new DateTimeImmutable)->modify('+30 minutes')),
+            ], 201);
+        }
 
         // Billing lists every product's subscriptions on these two pages when asked (`?all=1`).
         if (($payload['all_products'] ?? false) === true && in_array($section, [PortalSection::Overview, PortalSection::Subscriptions], true)) {

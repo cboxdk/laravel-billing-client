@@ -65,3 +65,30 @@ it('opens the fake portal on every product when asked', function (): void {
         ->and($fake->createPortalSession('org_a', 'https://app.test/s')->url)->not->toContain('all=1')
         ->and($fake->createPortalSession('org_a', 'https://app.test/s', section: PortalSection::Invoices, allProducts: true)->url)->not->toContain('all=1');
 });
+
+it('opens the plan change filled in: the plan, the users and a trimmed code, nothing that was not given', function (): void {
+    Http::fake(['billing.test/api/v1/portal-sessions' => Http::response(['url' => 'https://billing.test/portal/t/subscriptions'], 201)]);
+
+    hostedHttp()->openPlanChange('org_a', 'team', 'https://app.test/settings', seats: 4, coupon: '  LAUNCH ');
+    hostedHttp()->openPlanChange('org_a', 'pro', 'https://app.test/settings', coupon: ' ');
+
+    $sent = Http::recorded()->map(fn (array $pair): array => $pair[0]->data())->all();
+
+    expect($sent[0])->toBe(['org' => 'org_a', 'return_url' => 'https://app.test/settings', 'section' => 'subscriptions', 'plan' => 'team', 'seats' => 4, 'coupon' => 'LAUNCH'])
+        ->and($sent[1])->toBe(['org' => 'org_a', 'return_url' => 'https://app.test/settings', 'section' => 'subscriptions', 'plan' => 'pro']);
+});
+
+it('turns a code Billing will not apply to the plan change into BillingRefused with its code', function (): void {
+    Http::fake(['billing.test/api/v1/portal-sessions' => Http::response(['code' => 'coupon_invalid', 'error' => 'That code does not apply.'], 422)]);
+
+    try {
+        hostedHttp()->openPlanChange('org_a', 'team', 'https://app.test/settings', coupon: 'NOPE');
+        $this->fail('Expected BillingRefused.');
+    } catch (BillingRefused $e) {
+        expect($e->status)->toBe(422)->and($e->body)->toContain('coupon_invalid');
+    }
+});
+
+it('opens the fake portal on the filled-in plan change', function (): void {
+    expect($this->managementTransport()->openPlanChange('org_a', 'team', 'https://app.test/s', seats: 3, coupon: 'X')->url)->toEndWith('/subscriptions?plan=team&seats=3&coupon=X#plan');
+});

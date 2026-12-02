@@ -15,6 +15,7 @@ use Cbox\Billing\Client\Contracts\OneOffCheckoutTransport;
 use Cbox\Billing\Client\Contracts\OneOffQuoteTransport;
 use Cbox\Billing\Client\Contracts\OrganizationProfileTransport;
 use Cbox\Billing\Client\Contracts\OrganizationReadTransport;
+use Cbox\Billing\Client\Contracts\PlanChangeSessionTransport;
 use Cbox\Billing\Client\Contracts\PortalSectionTransport;
 use Cbox\Billing\Client\Contracts\ResourceLimitTransport;
 use Cbox\Billing\Client\Contracts\SeatTransport;
@@ -83,7 +84,7 @@ use Throwable;
  * value pulled off the wire is validated and cast explicitly; a missing or wrong-typed
  * required field is a malformed response, not a silent default.
  */
-class HttpManagementTransport implements BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OneOffQuoteTransport, OrganizationProfileTransport, OrganizationReadTransport, PortalSectionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
+class HttpManagementTransport implements BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OneOffQuoteTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
 {
     public function __construct(
         private readonly HttpFactory $http,
@@ -797,6 +798,32 @@ class HttpManagementTransport implements BundleTransport, CouponCheckoutTranspor
         if ($allProducts) {
             $payload['all_products'] = true;
         }
+
+        $body = $this->postWithHeaders($path, $payload, $this->sessionHeaders($idempotencyKey));
+        $raw = is_array($body['portal_session'] ?? null) ? $body['portal_session'] : $body;
+
+        return new PortalSession(url: $this->stringField($raw, 'url', $path));
+    }
+
+    public function openPlanChange(string $org, string $plan, string $returnUrl, ?int $seats = null, ?string $coupon = null, ?string $idempotencyKey = null): PortalSession
+    {
+        if (trim($plan) === '') {
+            throw new InvalidArgumentException('A plan change needs the plan to change to.');
+        }
+
+        if ($seats !== null && $seats < 1) {
+            throw new InvalidArgumentException('Seats must be at least 1.');
+        }
+
+        $path = '/portal-sessions';
+        $payload = array_filter([
+            'org' => $org,
+            'return_url' => $returnUrl,
+            'section' => PortalSection::Subscriptions->value,
+            'plan' => $plan,
+            'seats' => $seats,
+            'coupon' => $coupon === null || trim($coupon) === '' ? null : trim($coupon),
+        ], static fn (string|int|null $value): bool => $value !== null);
 
         $body = $this->postWithHeaders($path, $payload, $this->sessionHeaders($idempotencyKey));
         $raw = is_array($body['portal_session'] ?? null) ? $body['portal_session'] : $body;
