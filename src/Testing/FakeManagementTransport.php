@@ -16,6 +16,7 @@ use Cbox\Billing\Client\Contracts\OrganizationProfileTransport;
 use Cbox\Billing\Client\Contracts\OrganizationReadTransport;
 use Cbox\Billing\Client\Contracts\PortalSectionTransport;
 use Cbox\Billing\Client\Contracts\ResourceLimitTransport;
+use Cbox\Billing\Client\Contracts\SeatTransport;
 use Cbox\Billing\Client\Contracts\SubscribeOptionsTransport;
 use Cbox\Billing\Client\Contracts\SubscriptionTransport;
 use Cbox\Billing\Client\Contracts\TaxedPlanTransport;
@@ -46,6 +47,7 @@ use Cbox\Billing\Client\ValueObjects\PaymentMethod;
 use Cbox\Billing\Client\ValueObjects\Plan;
 use Cbox\Billing\Client\ValueObjects\PortalSession;
 use Cbox\Billing\Client\ValueObjects\PriceTax;
+use Cbox\Billing\Client\ValueObjects\PurchasedSeats;
 use Cbox\Billing\Client\ValueObjects\SetupIntent;
 use Cbox\Billing\Client\ValueObjects\Subscription;
 use Cbox\Billing\Client\ValueObjects\SubscriptionDiscount;
@@ -114,7 +116,7 @@ use Illuminate\Http\Client\Request;
  * {@see requireProvisionedOrganizations()} to also refuse a subscribe or checkout for an
  * organization that was never provisioned, as the server does.
  */
-class FakeManagementTransport implements BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OrganizationProfileTransport, OrganizationReadTransport, PortalSectionTransport, ResourceLimitTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
+class FakeManagementTransport implements BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OrganizationProfileTransport, OrganizationReadTransport, PortalSectionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
 {
     use InteractsWithResourceLimits;
 
@@ -170,6 +172,13 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
 
     /** @var array<string, Subscription> */
     private array $subscriptions = [];
+
+    /**
+     * Seat reductions waiting for the period end, keyed by org, as Billing keeps `pending_seats`.
+     *
+     * @var array<string, int>
+     */
+    private array $pendingSeats = [];
 
     /**
      * Every subscription the change feed lists, serving or not, keyed by org.
@@ -580,6 +589,11 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
         return $this->wire()->paymentMethods($org);
     }
 
+    public function setSeats(string $org, int $seats, string $idempotencyKey): PurchasedSeats
+    {
+        return $this->wire()->setSeats($org, $seats, $idempotencyKey);
+    }
+
     public function setDefaultPaymentMethod(string $org, string $id): void
     {
         $this->wire()->setDefaultPaymentMethod($org, $id);
@@ -623,6 +637,7 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
             $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'preview' => $this->preview($segments[1], $payload),
             $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'change' => $this->change($segments[1], $payload),
             $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'cancel' => $this->cancelSubscription($segments[1], $payload),
+            $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'seats' => $this->setPurchasedSeats($segments[1], $payload),
             $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'reactivate' => $this->reactivateSubscription($segments[1]),
             $method === 'POST' && $count === 4 && $resource === 'subscriptions' && $action === 'cancel' && $segments[3] === 'preview' => $this->cancelPreview($segments[1], $payload),
             $method === 'GET' && $count === 3 && $resource === 'organizations' && $action === 'bundles' => $this->showBundles($segments[1], $query),
@@ -749,6 +764,62 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
         }
 
         return FakeResponse::json(['organization' => [...$this->presentOrganization($org), 'billing_phone' => $this->organizations[$org]['billing_phone'] ?? null]]);
+    }
+
+    /**
+     * Like Billing's `SeatController::setPurchased()`: seats added land now, seats released wait
+     * for the period end, and posting the current count calls off a waiting reduction.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    private function setPurchasedSeats(string $org, array $payload): FakeResponse
+    {
+        $current = $this->subscriptions[$org] ?? null;
+        $seats = $payload['seats'] ?? null;
+
+        if ($current === null) {
+            return FakeResponse::error(404, 'This organization has no serving subscription.');
+        }
+
+        if (! is_int($seats) || $seats < 1) {
+            return FakeResponse::validation('seats', 'The seats field must be at least 1.');
+        }
+
+        unset($this->pendingSeats[$org]);
+
+        if ($seats < $current->seats) {
+            $this->pendingSeats[$org] = $seats;
+        } elseif ($seats > $current->seats) {
+            $this->subscriptions[$org] = new Subscription(
+                plan: $current->plan,
+                status: $current->status,
+                periodStart: $current->periodStart,
+                periodEnd: $current->periodEnd,
+                renewsAt: $current->renewsAt,
+                discount: $current->discount,
+                organizationRef: $current->organizationRef,
+                pauseReason: $current->pauseReason,
+                paused: $current->paused,
+                trialEndsAt: $current->trialEndsAt,
+                pendingChange: $current->pendingChange,
+                bundle: $current->bundle,
+                recurring: $current->recurring,
+                id: $current->id,
+                seats: $seats,
+            );
+            $this->record($org, $this->subscriptions[$org]);
+        }
+
+        $purchased = $this->subscriptions[$org]->seats;
+        $pending = $this->pendingSeats[$org] ?? null;
+
+        return FakeResponse::json([
+            'purchased' => $purchased,
+            'pending_seats' => $pending,
+            'pending_effective_at' => $pending === null ? null : $this->date($current->periodEnd),
+            'assigned' => 0,
+            'free' => $purchased,
+        ]);
     }
 
     private function showSubscription(string $org): FakeResponse

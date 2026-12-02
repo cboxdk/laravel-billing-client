@@ -17,6 +17,7 @@ use Cbox\Billing\Client\Contracts\OrganizationProfileTransport;
 use Cbox\Billing\Client\Contracts\OrganizationReadTransport;
 use Cbox\Billing\Client\Contracts\PortalSectionTransport;
 use Cbox\Billing\Client\Contracts\ResourceLimitTransport;
+use Cbox\Billing\Client\Contracts\SeatTransport;
 use Cbox\Billing\Client\Contracts\SubscribeOptionsTransport;
 use Cbox\Billing\Client\Contracts\SubscriptionTransport;
 use Cbox\Billing\Client\Contracts\TaxedPlanTransport;
@@ -49,6 +50,7 @@ use Cbox\Billing\Client\ValueObjects\PaymentMethod;
 use Cbox\Billing\Client\ValueObjects\Plan;
 use Cbox\Billing\Client\ValueObjects\PortalSession;
 use Cbox\Billing\Client\ValueObjects\PreviewLine;
+use Cbox\Billing\Client\ValueObjects\PurchasedSeats;
 use Cbox\Billing\Client\ValueObjects\ResourceLimit;
 use Cbox\Billing\Client\ValueObjects\SetupIntent;
 use Cbox\Billing\Client\ValueObjects\Subscription;
@@ -81,7 +83,7 @@ use Throwable;
  * value pulled off the wire is validated and cast explicitly; a missing or wrong-typed
  * required field is a malformed response, not a silent default.
  */
-class HttpManagementTransport implements BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OneOffQuoteTransport, OrganizationProfileTransport, OrganizationReadTransport, PortalSectionTransport, ResourceLimitTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
+class HttpManagementTransport implements BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OneOffQuoteTransport, OrganizationProfileTransport, OrganizationReadTransport, PortalSectionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
 {
     public function __construct(
         private readonly HttpFactory $http,
@@ -1280,6 +1282,35 @@ class HttpManagementTransport implements BundleTransport, CouponCheckoutTranspor
         }
 
         return $this->subscribe($org, $plan, $idempotencyKey);
+    }
+
+    public function setSeats(string $org, int $seats, string $idempotencyKey): PurchasedSeats
+    {
+        if ($seats < 1) {
+            throw new InvalidArgumentException('A subscription keeps at least one seat.');
+        }
+
+        if ($idempotencyKey === '' || strlen($idempotencyKey) > 190) {
+            throw new InvalidArgumentException('Idempotency key must contain 1–190 bytes.');
+        }
+
+        $path = '/subscriptions/'.rawurlencode($org).'/seats';
+        $body = $this->postWithHeaders($path, ['seats' => $seats], ['Idempotency-Key' => $idempotencyKey]);
+        $purchased = $body['purchased'] ?? null;
+        $pending = $body['pending_seats'] ?? null;
+        $at = $body['pending_effective_at'] ?? null;
+
+        if (! is_int($purchased)) {
+            throw TransportException::malformed($path, 'missing integer field [purchased]');
+        }
+
+        try {
+            $effective = is_string($at) && $at !== '' ? new DateTimeImmutable($at) : null;
+        } catch (Throwable) {
+            $effective = null;
+        }
+
+        return new PurchasedSeats($purchased, is_int($pending) ? $pending : null, $effective);
     }
 
     public function changePlanIdempotently(string $org, string $plan, string $idempotencyKey): ChangePreview

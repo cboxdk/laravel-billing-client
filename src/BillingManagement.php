@@ -17,6 +17,7 @@ use Cbox\Billing\Client\Contracts\OrganizationProfileTransport;
 use Cbox\Billing\Client\Contracts\OrganizationReadTransport;
 use Cbox\Billing\Client\Contracts\PortalSectionTransport;
 use Cbox\Billing\Client\Contracts\ResourceLimitTransport;
+use Cbox\Billing\Client\Contracts\SeatTransport;
 use Cbox\Billing\Client\Contracts\SubscribeOptionsTransport;
 use Cbox\Billing\Client\Contracts\SubscriptionTransport;
 use Cbox\Billing\Client\Contracts\TaxedPlanTransport;
@@ -45,6 +46,7 @@ use Cbox\Billing\Client\ValueObjects\PaymentIntent;
 use Cbox\Billing\Client\ValueObjects\PaymentMethod;
 use Cbox\Billing\Client\ValueObjects\Plan;
 use Cbox\Billing\Client\ValueObjects\PortalSession;
+use Cbox\Billing\Client\ValueObjects\PurchasedSeats;
 use Cbox\Billing\Client\ValueObjects\ResourceLimit;
 use Cbox\Billing\Client\ValueObjects\SetupIntent;
 use Cbox\Billing\Client\ValueObjects\Subscription;
@@ -232,6 +234,24 @@ class BillingManagement
         }
 
         return $this->transport->changePlan($org, $plan);
+    }
+
+    /**
+     * Set how many seats `org`'s subscription buys (since 0.7.2). Seats added are prorated and
+     * charged now; seats released stay until the period ends ({@see PurchasedSeats::$pendingSeats});
+     * the current count calls off a waiting reduction. Billing holds the count to the plan's
+     * `min_seats`–`max_seats` and refuses anything else with a 409 ({@see BillingRefused}).
+     *
+     * @throws UnsupportedOperation for a transport without {@see SeatTransport}
+     * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     */
+    public function setSeats(string $org, int $seats, string $idempotencyKey): PurchasedSeats
+    {
+        if (! $this->transport instanceof SeatTransport) {
+            throw UnsupportedOperation::missingContract($this->transport, SeatTransport::class, __FUNCTION__);
+        }
+
+        return $this->transport->setSeats($org, $seats, $idempotencyKey);
     }
 
     /**
