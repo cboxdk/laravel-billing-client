@@ -6,6 +6,21 @@ release may change behaviour, and every such change is listed with an upgrade no
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-02
+
+The seats a subscription buys, read and changed. Additive: `^0.7` keeps resolving.
+
+### Added
+
+- `Subscription::$seats`: the base seats the organization bought, read from the management API's
+  `seats` and kept by `KeptSubscriptions`, so an app can hold its members to them. An older Billing
+  or a kept copy from before reads as 1. The fake carries it through plan changes, cancels and
+  reactivations, and `withSubscription()` takes it like any other field.
+- `setSeats($org, $seats, $idempotencyKey)`: `POST /v1/subscriptions/{org}/seats`. Seats added
+  are prorated and charged now; seats released stay until the period ends (`PurchasedSeats::$pendingSeats`).
+  Billing refuses a count outside the plan's `min_seats`–`max_seats` with a 409. Behind the new
+  `Contracts\SeatTransport`; the HTTP transport and the fake implement it.
+
 ## [0.7.1] - 2026-12-01
 
 Hosted sessions scoped to the product and the plan's seats. Additive: a call without the new

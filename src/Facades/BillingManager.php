@@ -9,6 +9,7 @@ use Cbox\Billing\Client\ValueObjects\ChangePreview;
 use Cbox\Billing\Client\ValueObjects\CheckoutSession;
 use Cbox\Billing\Client\ValueObjects\PaymentIntent;
 use Cbox\Billing\Client\ValueObjects\PortalSession;
+use Cbox\Billing\Client\ValueObjects\PurchasedSeats;
 use Cbox\Billing\Client\ValueObjects\SetupIntent;
 use Cbox\Billing\Client\ValueObjects\Subscription;
 use Cbox\Billing\Client\ValueObjects\SubscriptionPage;
@@ -27,6 +28,7 @@ use Illuminate\Support\Facades\Facade;
  * @method static SubscriptionResult subscribe(string $org, string $plan, ?string $idempotencyKey = null, ?string $reference = null, ?\DateTimeInterface $billingAnchorDate = null)
  * @method static ChangePreview previewChange(string $org, string $plan)
  * @method static ChangePreview changePlan(string $org, string $plan)
+ * @method static PurchasedSeats setSeats(string $org, int $seats, string $idempotencyKey)
  * @method static Subscription cancel(string $org, bool $atPeriodEnd = true)
  * @method static Subscription reactivate(string $org)
  * @method static SubscriptionPage subscriptions(?\DateTimeInterface $updatedSince = null, ?string $cursor = null, ?int $limit = null)

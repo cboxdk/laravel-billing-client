@@ -97,7 +97,20 @@ it('reads the current subscription and parses its dates', function (): void {
 
     expect($subscription?->plan)->toBe('pro')
         ->and($subscription?->periodEnd?->format('Y-m-d'))->toBe('2026-08-01')
-        ->and($subscription?->cancelsAtPeriodEnd())->toBeFalse();
+        ->and($subscription?->cancelsAtPeriodEnd())->toBeFalse()
+        ->and($subscription?->seats)->toBe(1);
+});
+
+it('reads the seats bought', function (): void {
+    Http::fake([
+        'billing.test/api/v1/subscriptions/org_a' => Http::response([
+            'subscription' => ['plan' => 'team', 'status' => 'active', 'seats' => 12],
+        ]),
+    ]);
+
+    $subscription = makeHttpManagement()->subscription('org_a');
+
+    expect($subscription?->seats)->toBe(12);
 });
 
 it('subscribes and returns a payment intent', function (): void {

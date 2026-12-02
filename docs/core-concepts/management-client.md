@@ -173,6 +173,7 @@ Like the enforcement path, the network lives behind one contract — `Management
 | `subscribe($org, $plan)` | `POST /v1/subscriptions` |
 | `previewChange($org, $plan)` | `POST /v1/subscriptions/{org}/preview` |
 | `changePlan($org, $plan)` | `POST /v1/subscriptions/{org}/change` |
+| `setSeats($org, $seats, $idempotencyKey)` ⁷ | `POST /v1/subscriptions/{org}/seats` |
 | `cancel($org, $atPeriodEnd)` | `POST /v1/subscriptions/{org}/cancel` |
 | `reactivate($org)` ¹ | `POST /v1/subscriptions/{org}/reactivate` |
 | `subscriptions(?$updatedSince, ?$cursor, ?$limit)` ¹ | `GET /v1/subscriptions` |
@@ -212,6 +213,12 @@ within the plan's `min_seats`–`max_seats` (a count outside is a `BillingRefuse
 `code: seats_out_of_range`); left out, Billing starts at `min_seats`. `cancelUrl` adds a
 "Back to {product}" link to the checkout. The portal shows only the session's product with a link
 to the rest; `allProducts: true` opens on every product's subscriptions.
+
+⁷ Added in 0.7.2 on a separate contract, `SeatTransport`. It sets the seats a subscription buys
+(`Subscription::$seats`, also 0.7.2): seats added are prorated and charged now, seats released
+stay until the period ends (`PurchasedSeats::$pendingSeats`). Billing refuses a count outside the
+plan's `min_seats`–`max_seats` with a 409. An app sold by the user can hold its members to
+`Subscription::$seats`.
 
 Every call authenticates with the configured bearer token. The transport is **bound only
 when a base URL and token are configured** — otherwise the host binds its own (e.g. the

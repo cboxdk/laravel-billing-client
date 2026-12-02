@@ -41,6 +41,7 @@ function richSubscription(): Subscription
         pendingChange: new PendingChange('team', new DateTimeImmutable('2026-12-01T00:00:00+00:00')),
         bundle: new SubscriptionBundle(new BundleBenefit('billing-includes-tax', 'product', 'Included', 21_900, 0, 'DKK', percentOff: 100), new DateTimeImmutable('2026-12-15T00:00:00+00:00')),
         recurring: new RecurringPrice(9_900, 'DKK', new PriceTax(TaxStatus::Calculated, TaxBasis::Customer, 'DK', 'business', 'standard', '25.00', 2_475, 12_375)),
+        seats: 7,
     );
 }
 
