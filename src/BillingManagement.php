@@ -15,6 +15,7 @@ use Cbox\Billing\Client\Contracts\OneOffCheckoutTransport;
 use Cbox\Billing\Client\Contracts\OneOffQuoteTransport;
 use Cbox\Billing\Client\Contracts\OrganizationProfileTransport;
 use Cbox\Billing\Client\Contracts\OrganizationReadTransport;
+use Cbox\Billing\Client\Contracts\PlanChangeSessionTransport;
 use Cbox\Billing\Client\Contracts\PortalSectionTransport;
 use Cbox\Billing\Client\Contracts\ResourceLimitTransport;
 use Cbox\Billing\Client\Contracts\SeatTransport;
@@ -252,6 +253,25 @@ class BillingManagement
         }
 
         return $this->transport->setSeats($org, $seats, $idempotencyKey);
+    }
+
+    /**
+     * Open the portal on `org`'s subscription with the change to `plan` filled in: the users
+     * (`seats`, for a plan sold by the user) and a promo code, priced, for the customer to
+     * confirm. For an organization that already subscribes, where a checkout is refused (409),
+     * and where the change needs what only the portal takes, such as a first card. Since 0.7.3.
+     *
+     * @throws InvalidArgumentException seats below 1, or an empty plan
+     * @throws UnsupportedOperation for a transport that does not implement PlanChangeSessionTransport
+     * @throws TransportException a BillingRefused (422, `code` in the body: plan_not_selectable, seats_out_of_range, seats_not_per_user, coupon_invalid); a BillingUnavailable when billing cannot answer
+     */
+    public function openPlanChange(string $org, string $plan, string $returnUrl, ?int $seats = null, ?string $coupon = null, ?string $idempotencyKey = null): PortalSession
+    {
+        if (! $this->transport instanceof PlanChangeSessionTransport) {
+            throw UnsupportedOperation::missingContract($this->transport, PlanChangeSessionTransport::class, __FUNCTION__);
+        }
+
+        return $this->transport->openPlanChange($org, $plan, $returnUrl, $seats, $coupon, $idempotencyKey);
     }
 
     /**
