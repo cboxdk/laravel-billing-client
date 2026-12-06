@@ -6,6 +6,15 @@ release may change behaviour, and every such change is listed with an upgrade no
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-06
+
+The app switcher's list from Billing. Additive: `^0.7` keeps resolving.
+
+### Added
+
+- `BillingManagement::apps($org)` reads `GET /v1/organizations/{org}/apps` (Billing PR #526): the services the organization has first (`inOrganization`, open at `launchUrl`), then the ones it can sign up for (`admissionUrl`), with Cbox ID's icons. A separate `AppListTransport` contract; the fake seeds it with `withApps()`.
+- `AppListRoutes::register($organization)` serves that list on the app's own origin at `/apps/billing` (`cbox-billing.apps`), in the shape cbox-ui's app switcher reads; point the shell's `appCatalogUrl` at it. `$organization` turns the request into the organization's id, or null for a 403. The list is kept per organization for its `refresh_after`, and served from the last answer for a day while Billing cannot answer.
+
 ## [0.7.3] - 2026-12-02
 
 The plan change opened in the portal, already filled in. Additive: `^0.7` keeps resolving.

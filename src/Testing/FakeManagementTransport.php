@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cbox\Billing\Client\Testing;
 
+use Cbox\Billing\Client\Contracts\AppListTransport;
 use Cbox\Billing\Client\Contracts\BundleTransport;
 use Cbox\Billing\Client\Contracts\CouponCheckoutTransport;
 use Cbox\Billing\Client\Contracts\HostedSessionTransport;
@@ -41,6 +42,7 @@ use Cbox\Billing\Client\ValueObjects\MeterUsage;
 use Cbox\Billing\Client\ValueObjects\NewInvoice;
 use Cbox\Billing\Client\ValueObjects\OneOffCheckoutItem;
 use Cbox\Billing\Client\ValueObjects\OneOffCheckoutSession;
+use Cbox\Billing\Client\ValueObjects\OrganizationApps;
 use Cbox\Billing\Client\ValueObjects\OrganizationBundles;
 use Cbox\Billing\Client\ValueObjects\OrganizationProfile;
 use Cbox\Billing\Client\ValueObjects\PaymentIntent;
@@ -117,7 +119,7 @@ use Illuminate\Http\Client\Request;
  * {@see requireProvisionedOrganizations()} to also refuse a subscribe or checkout for an
  * organization that was never provisioned, as the server does.
  */
-class FakeManagementTransport implements BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
+class FakeManagementTransport implements AppListTransport, BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
 {
     use InteractsWithResourceLimits;
 
@@ -239,6 +241,9 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
     /** @var array<string, OrganizationBundles> */
     private array $bundles = [];
 
+    /** @var array<string, OrganizationApps> */
+    private array $apps = [];
+
     /** @var array<string, list<BundleConsequence>> */
     private array $consequences = [];
 
@@ -276,6 +281,16 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
 
     /**
      * Seed what `bundles(org)` answers. Without it, an organization has no benefits and no offers.
+     */
+    public function withApps(string $org, OrganizationApps $apps): self
+    {
+        $this->apps[$org] = $apps;
+
+        return $this;
+    }
+
+    /**
+     * Seed what `bundles(org)` answers (see above).
      */
     public function withBundles(string $org, OrganizationBundles $bundles): self
     {
@@ -523,6 +538,11 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
         return $this->wire()->reactivate($org);
     }
 
+    public function apps(string $org): OrganizationApps
+    {
+        return $this->wire()->apps($org);
+    }
+
     public function bundles(string $org, ?string $product = null, ?string $locale = null): OrganizationBundles
     {
         return $this->wire()->bundles($org, $product, $locale);
@@ -641,6 +661,7 @@ class FakeManagementTransport implements BundleTransport, CouponCheckoutTranspor
             $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'seats' => $this->setPurchasedSeats($segments[1], $payload),
             $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'reactivate' => $this->reactivateSubscription($segments[1]),
             $method === 'POST' && $count === 4 && $resource === 'subscriptions' && $action === 'cancel' && $segments[3] === 'preview' => $this->cancelPreview($segments[1], $payload),
+            $method === 'GET' && $count === 3 && $resource === 'organizations' && $action === 'apps' => FakeResponse::json(($this->apps[$segments[1]] ?? new OrganizationApps)->toArray()),
             $method === 'GET' && $count === 3 && $resource === 'organizations' && $action === 'bundles' => $this->showBundles($segments[1], $query),
             $method === 'GET' && $count === 2 && $resource === 'usage' => $this->usageSummary($segments[1]),
             $method === 'GET' && $count === 2 && $resource === 'invoices' => $this->listInvoices($segments[1]),
