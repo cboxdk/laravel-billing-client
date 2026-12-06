@@ -16,7 +16,8 @@ use Illuminate\Http\Request;
  * Serves `GET /v1/organizations/{org}/apps` on the host's origin, in the shape cbox-ui's app
  * switcher reads. The list is the organization's, not the person's, so it is kept per
  * organization: fresh for its `refresh_after`, and served stale for a day when Billing cannot
- * answer, so the switcher keeps working through a Billing outage.
+ * answer, so the switcher keeps working through a Billing outage. The purpose lines follow the
+ * app's locale (`app()->getLocale()`), so each locale is kept on its own.
  */
 final class AppListController
 {
@@ -33,7 +34,8 @@ final class AppListController
         $store = $config->get('billing-client.cache_store');
         $cache = $caches->store(is_string($store) && $store !== '' ? $store : null);
         $prefix = $config->get('billing-client.prefix', 'cbox-billing-client');
-        $key = (is_string($prefix) ? $prefix : 'cbox-billing-client').':apps:'.$org;
+        $locale = app()->getLocale();
+        $key = (is_string($prefix) ? $prefix : 'cbox-billing-client').':apps:'.$org.':'.$locale;
 
         $kept = $cache->get($key);
         if (is_array($kept) && is_int($kept['until'] ?? null) && $kept['until'] > now()->getTimestamp() && is_array($kept['body'] ?? null)) {
@@ -41,7 +43,7 @@ final class AppListController
         }
 
         try {
-            $apps = $billing->apps($org);
+            $apps = $billing->apps($org, $locale);
         } catch (TransportException) {
             return is_array($kept) && is_array($kept['body'] ?? null)
                 ? new JsonResponse($kept['body'])

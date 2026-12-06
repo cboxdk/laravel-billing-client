@@ -17,9 +17,10 @@ interface AppListTransport
 {
     /**
      * The apps to show `org` in the switcher (`GET /v1/organizations/{org}/apps`): the services it
-     * has first, then the ones it can sign up for.
+     * has first, then the ones it can sign up for. Each purpose line is in `$locale` where Billing
+     * has it (0.7.5), in English otherwise.
      *
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
      */
-    public function apps(string $org): OrganizationApps;
+    public function apps(string $org, ?string $locale = null): OrganizationApps;
 }

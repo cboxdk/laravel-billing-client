@@ -538,9 +538,9 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
         return $this->wire()->reactivate($org);
     }
 
-    public function apps(string $org): OrganizationApps
+    public function apps(string $org, ?string $locale = null): OrganizationApps
     {
-        return $this->wire()->apps($org);
+        return $this->wire()->apps($org, $locale);
     }
 
     public function bundles(string $org, ?string $product = null, ?string $locale = null): OrganizationBundles

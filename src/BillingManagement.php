@@ -330,18 +330,19 @@ class BillingManagement
      */
     /**
      * The app switcher's list for `org`: the services it has first, then the ones it can sign up
-     * for. Billing owns the list; Cbox ID still decides who may open an app.
+     * for. Billing owns the list; Cbox ID still decides who may open an app. The purpose lines are
+     * in `$locale` where Billing has them, in English otherwise.
      *
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
      * @throws UnsupportedOperation when the transport does not implement {@see AppListTransport}
      */
-    public function apps(string $org): OrganizationApps
+    public function apps(string $org, ?string $locale = null): OrganizationApps
     {
         if (! $this->transport instanceof AppListTransport) {
             throw UnsupportedOperation::missingContract($this->transport, AppListTransport::class, __FUNCTION__);
         }
 
-        return $this->transport->apps($org);
+        return $this->transport->apps($org, $locale);
     }
 
     public function bundles(string $org, ?string $product = null, ?string $locale = null): OrganizationBundles
