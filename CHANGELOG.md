@@ -6,6 +6,15 @@ release may change behaviour, and every such change is listed with an upgrade no
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-06
+
+The app switcher's purpose lines in the app's language. Additive: `^0.7` keeps resolving.
+
+### Changed
+
+- `BillingManagement::apps($org, $locale)` sends `?locale=` to Billing, which answers each app's purpose line in that locale where it has one and in English otherwise (Billing PR to follow). `AppListTransport::apps()` takes the same optional `$locale`; a transport of your own must add it.
+- `AppListRoutes`' `/apps/billing` asks for the app's current locale (`app()->getLocale()`) and keeps the list per organization and locale.
+
 ## [0.7.4] - 2026-12-06
 
 The app switcher's list from Billing. Additive: `^0.7` keeps resolving.

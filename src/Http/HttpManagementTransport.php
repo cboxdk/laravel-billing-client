@@ -380,10 +380,12 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
         return $this->toSubscription($this->postWithHeaders($path, [], $idempotencyKey === null ? [] : ['Idempotency-Key' => $idempotencyKey]), $path);
     }
 
-    /** `GET /v1/organizations/{org}/apps`: the app switcher's list. */
-    public function apps(string $org): OrganizationApps
+    /** `GET /v1/organizations/{org}/apps?locale=`: the app switcher's list. */
+    public function apps(string $org, ?string $locale = null): OrganizationApps
     {
-        return OrganizationApps::fromArray($this->get('/organizations/'.rawurlencode($org).'/apps'));
+        $query = $locale !== null && $locale !== '' ? ['locale' => $locale] : [];
+
+        return OrganizationApps::fromArray($this->get('/organizations/'.rawurlencode($org).'/apps', $query));
     }
 
     /**

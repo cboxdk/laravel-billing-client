@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 use Cbox\Billing\Client\AppList\AppListRoutes;
 use Cbox\Billing\Client\BillingManagement;
+use Cbox\Billing\Client\Http\HttpManagementTransport;
 use Cbox\Billing\Client\Testing\FakeManagementTransport;
 use Cbox\Billing\Client\ValueObjects\OrganizationApp;
 use Cbox\Billing\Client\ValueObjects\OrganizationApps;
+use Illuminate\Http\Client\Factory as HttpFactory;
+use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Http\Request;
 
 /*
@@ -66,4 +69,28 @@ it('says so when Billing cannot answer and nothing was kept', function (): void 
     AppListRoutes::register(static fn (): string => 'org_new', middleware: []);
 
     $this->getJson('/apps/billing')->assertStatus(503);
+});
+
+it('asks Billing for the purpose lines in the app’s locale and keeps each locale on its own', function (): void {
+    $sent = [];
+    $http = (new HttpFactory)->fake(function (HttpRequest $request) use (&$sent) {
+        $sent[] = $request->url();
+        $danish = str_contains($request->url(), 'locale=da');
+
+        return HttpFactory::response(['apps' => [
+            ['key' => 'brain', 'name' => 'Cbox Brain', 'launch_url' => 'https://brain.test', 'in_organization' => true, 'purpose' => $danish ? 'Jeres fælles hukommelse' : 'Your team’s shared memory'],
+        ], 'refresh_after' => 60]);
+    });
+    app()->instance(BillingManagement::class, new BillingManagement(new HttpManagementTransport($http, 'https://billing.test/api/v1', 'token')));
+    AppListRoutes::register(static fn (): string => 'org_a', middleware: []);
+
+    app()->setLocale('da');
+    $this->getJson('/apps/billing')->assertOk()->assertJsonPath('apps.0.purpose', 'Jeres fælles hukommelse');
+    app()->setLocale('en');
+    $this->getJson('/apps/billing')->assertOk()->assertJsonPath('apps.0.purpose', 'Your team’s shared memory');
+
+    expect($sent)->toBe([
+        'https://billing.test/api/v1/organizations/org_a/apps?locale=da',
+        'https://billing.test/api/v1/organizations/org_a/apps?locale=en',
+    ]);
 });
