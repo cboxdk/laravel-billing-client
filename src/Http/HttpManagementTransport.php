@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cbox\Billing\Client\Http;
 
+use Cbox\Billing\Client\Contracts\AppListTransport;
 use Cbox\Billing\Client\Contracts\BundleTransport;
 use Cbox\Billing\Client\Contracts\CouponCheckoutTransport;
 use Cbox\Billing\Client\Contracts\HostedSessionTransport;
@@ -44,6 +45,7 @@ use Cbox\Billing\Client\ValueObjects\NewInvoice;
 use Cbox\Billing\Client\ValueObjects\OneOffCheckoutItem;
 use Cbox\Billing\Client\ValueObjects\OneOffCheckoutSession;
 use Cbox\Billing\Client\ValueObjects\OneOffQuote;
+use Cbox\Billing\Client\ValueObjects\OrganizationApps;
 use Cbox\Billing\Client\ValueObjects\OrganizationBundles;
 use Cbox\Billing\Client\ValueObjects\OrganizationProfile;
 use Cbox\Billing\Client\ValueObjects\PaymentIntent;
@@ -84,7 +86,7 @@ use Throwable;
  * value pulled off the wire is validated and cast explicitly; a missing or wrong-typed
  * required field is a malformed response, not a silent default.
  */
-class HttpManagementTransport implements BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OneOffQuoteTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
+class HttpManagementTransport implements AppListTransport, BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OneOffQuoteTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
 {
     public function __construct(
         private readonly HttpFactory $http,
@@ -376,6 +378,12 @@ class HttpManagementTransport implements BundleTransport, CouponCheckoutTranspor
         $path = '/subscriptions/'.rawurlencode($org).'/reactivate';
 
         return $this->toSubscription($this->postWithHeaders($path, [], $idempotencyKey === null ? [] : ['Idempotency-Key' => $idempotencyKey]), $path);
+    }
+
+    /** `GET /v1/organizations/{org}/apps`: the app switcher's list. */
+    public function apps(string $org): OrganizationApps
+    {
+        return OrganizationApps::fromArray($this->get('/organizations/'.rawurlencode($org).'/apps'));
     }
 
     /**

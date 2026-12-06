@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cbox\Billing\Client;
 
+use Cbox\Billing\Client\Contracts\AppListTransport;
 use Cbox\Billing\Client\Contracts\BundleTransport;
 use Cbox\Billing\Client\Contracts\CouponCheckoutTransport;
 use Cbox\Billing\Client\Contracts\HostedSessionTransport;
@@ -41,6 +42,7 @@ use Cbox\Billing\Client\ValueObjects\NewInvoice;
 use Cbox\Billing\Client\ValueObjects\OneOffCheckoutItem;
 use Cbox\Billing\Client\ValueObjects\OneOffCheckoutSession;
 use Cbox\Billing\Client\ValueObjects\OneOffQuote;
+use Cbox\Billing\Client\ValueObjects\OrganizationApps;
 use Cbox\Billing\Client\ValueObjects\OrganizationBundles;
 use Cbox\Billing\Client\ValueObjects\OrganizationProfile;
 use Cbox\Billing\Client\ValueObjects\PaymentIntent;
@@ -326,6 +328,22 @@ class BillingManagement
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
      * @throws UnsupportedOperation when the transport does not implement {@see BundleTransport}
      */
+    /**
+     * The app switcher's list for `org`: the services it has first, then the ones it can sign up
+     * for. Billing owns the list; Cbox ID still decides who may open an app.
+     *
+     * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when the transport does not implement {@see AppListTransport}
+     */
+    public function apps(string $org): OrganizationApps
+    {
+        if (! $this->transport instanceof AppListTransport) {
+            throw UnsupportedOperation::missingContract($this->transport, AppListTransport::class, __FUNCTION__);
+        }
+
+        return $this->transport->apps($org);
+    }
+
     public function bundles(string $org, ?string $product = null, ?string $locale = null): OrganizationBundles
     {
         return $this->bundleTransport(__FUNCTION__)->bundles($org, $product, $locale);
