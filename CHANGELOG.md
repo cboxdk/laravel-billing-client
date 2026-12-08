@@ -6,6 +6,14 @@ release may change behaviour, and every such change is listed with an upgrade no
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-08
+
+Feature answers with an access programme grant are read again. A fix: `^0.7` keeps resolving.
+
+### Fixed
+
+- `features()` threw `invalid feature value` and dropped the whole answer when one feature came with `source: access_program` (an organization admitted through an access programme), so an app fell back to its own plan config. `FeatureSource::AccessProgram` is new, and a source this client does not know yet reads as `FeatureSource::Default`, in the live answer and in a kept one: the source is provenance, `enabled` and `value` carry the decision.
+
 ## [0.7.5] - 2026-12-06
 
 The app switcher's purpose lines in the app's language. Additive: `^0.7` keeps resolving.

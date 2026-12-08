@@ -48,6 +48,20 @@ it('fails closed on malformed feature responses', function (array $body): void {
     'object value' => [['features' => ['cortex.x' => ['type' => 'config', 'enabled' => true, 'value' => [], 'source' => 'plan']], 'account' => ['suspended' => false]]],
 ])->throws(BillingUnavailable::class);
 
+it('reads an access programme grant and a source it does not know without dropping the answer', function (): void {
+    Http::fake(['*' => Http::response(['features' => [
+        'brain.service_access' => ['type' => 'boolean', 'enabled' => true, 'value' => null, 'source' => 'access_program'],
+        'brain.max_sources' => ['type' => 'config', 'enabled' => true, 'value' => 1, 'source' => 'plan'],
+        'brain.later' => ['type' => 'boolean', 'enabled' => true, 'value' => null, 'source' => 'a_source_billing_adds_later'],
+    ], 'account' => ['suspended' => false]])]);
+    $features = (new HttpBillingTransport(app(Factory::class), 'https://billing.test/api/v1', 'secret'))->features('org_a');
+    expect($features->for('brain.service_access')?->source)->toBe(FeatureSource::AccessProgram)
+        ->and($features->enabled('brain.service_access'))->toBeTrue()
+        ->and($features->for('brain.max_sources')?->value)->toBe(1)
+        ->and($features->for('brain.later')?->source)->toBe(FeatureSource::Default)
+        ->and($features->enabled('brain.later'))->toBeTrue();
+});
+
 it('uses the scoped API path and refuses redirects without forwarding credentials', function (): void {
     Http::fake(['*' => Http::response('', 302, ['Location' => 'https://outside.test'])]);
     expect(fn () => (new HttpBillingTransport(app(Factory::class), 'https://billing.test/api/v1', 'secret'))->features('org/a'))->toThrow(BillingUnavailable::class);

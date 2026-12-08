@@ -155,9 +155,9 @@ class HttpBillingTransport implements BillingTransport, FeatureReader, FeatureTr
                 throw TransportException::malformed($path, 'invalid feature decision');
             }
             $type = FeatureType::tryFrom($row['type']);
-            $source = FeatureSource::tryFrom($row['source'] ?? 'default');
+            $source = FeatureSource::fromAnswer($row['source'] ?? 'default');
             $value = $row['value'];
-            if ($type === null || $source === null || (! is_int($value) && ! is_string($value) && $value !== null)
+            if ($type === null || (! is_int($value) && ! is_string($value) && $value !== null)
                 || ($type === FeatureType::Boolean && $value !== null)
                 || ($type === FeatureType::Config && $row['enabled'] && $value === null)) {
                 throw TransportException::malformed($path, 'invalid feature value');
