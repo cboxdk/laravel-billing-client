@@ -75,7 +75,7 @@ readonly class FeaturesQuestion implements OrganizationQuestion
             }
 
             $type = is_string($row['type'] ?? null) ? FeatureType::tryFrom($row['type']) : null;
-            $source = is_string($row['source'] ?? null) ? FeatureSource::tryFrom($row['source']) : null;
+            $source = is_string($row['source'] ?? null) ? FeatureSource::fromAnswer($row['source']) : null;
             $held = $row['value'];
 
             if ($type === null || $source === null || (! is_int($held) && ! is_string($held) && $held !== null)) {
