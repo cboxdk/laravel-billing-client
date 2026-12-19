@@ -12,11 +12,13 @@ use Cbox\Billing\Client\Contracts\IdempotentSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSubscriptionTransport;
 use Cbox\Billing\Client\Contracts\InvoiceTransport;
 use Cbox\Billing\Client\Contracts\ManagementTransport;
+use Cbox\Billing\Client\Contracts\MarketplaceTransport;
 use Cbox\Billing\Client\Contracts\OneOffCheckoutTransport;
 use Cbox\Billing\Client\Contracts\OrganizationProfileTransport;
 use Cbox\Billing\Client\Contracts\OrganizationReadTransport;
 use Cbox\Billing\Client\Contracts\PlanChangeSessionTransport;
 use Cbox\Billing\Client\Contracts\PortalSectionTransport;
+use Cbox\Billing\Client\Contracts\ReferencedSubscriptionTransport;
 use Cbox\Billing\Client\Contracts\ResourceLimitTransport;
 use Cbox\Billing\Client\Contracts\SeatTransport;
 use Cbox\Billing\Client\Contracts\SubscribeOptionsTransport;
@@ -38,6 +40,9 @@ use Cbox\Billing\Client\ValueObjects\Entitlement;
 use Cbox\Billing\Client\ValueObjects\Invoice;
 use Cbox\Billing\Client\ValueObjects\IssuedInvoice;
 use Cbox\Billing\Client\ValueObjects\IssuedInvoiceLine;
+use Cbox\Billing\Client\ValueObjects\MarketplaceApp;
+use Cbox\Billing\Client\ValueObjects\MarketplaceAppPlan;
+use Cbox\Billing\Client\ValueObjects\MarketplacePayee;
 use Cbox\Billing\Client\ValueObjects\MeterUsage;
 use Cbox\Billing\Client\ValueObjects\NewInvoice;
 use Cbox\Billing\Client\ValueObjects\OneOffCheckoutItem;
@@ -45,6 +50,8 @@ use Cbox\Billing\Client\ValueObjects\OneOffCheckoutSession;
 use Cbox\Billing\Client\ValueObjects\OrganizationApps;
 use Cbox\Billing\Client\ValueObjects\OrganizationBundles;
 use Cbox\Billing\Client\ValueObjects\OrganizationProfile;
+use Cbox\Billing\Client\ValueObjects\PayeeOnboardingLink;
+use Cbox\Billing\Client\ValueObjects\PayeeStatement;
 use Cbox\Billing\Client\ValueObjects\PaymentIntent;
 use Cbox\Billing\Client\ValueObjects\PaymentMethod;
 use Cbox\Billing\Client\ValueObjects\Plan;
@@ -54,6 +61,7 @@ use Cbox\Billing\Client\ValueObjects\PurchasedSeats;
 use Cbox\Billing\Client\ValueObjects\SetupIntent;
 use Cbox\Billing\Client\ValueObjects\Subscription;
 use Cbox\Billing\Client\ValueObjects\SubscriptionDiscount;
+use Cbox\Billing\Client\ValueObjects\SubscriptionInvoiceItem;
 use Cbox\Billing\Client\ValueObjects\SubscriptionPage;
 use Cbox\Billing\Client\ValueObjects\SubscriptionResult;
 use Cbox\Billing\Client\ValueObjects\UsageEvent;
@@ -109,6 +117,15 @@ use Illuminate\Http\Client\Request;
  *    {@see expireSessions()}); setup/payment intents come back `requires_action`; stored
  *    payment methods list, re-default, and remove, and an unknown id is a 404.
  *
+ *  - References: a subscribe, read, change, cancel, usage event or invoice item that names a
+ *    `reference` (a marketplace app installation `{organization}:{app key}`) acts on its own
+ *    subscription, kept under `{org}#{reference}` as Billing meters it; the organization's other
+ *    subscriptions are untouched. An `{org}` that already holds a `#` is taken as such a key.
+ *  - Marketplace: {@see putMarketplaceApp()} keeps the app and names each plan
+ *    `app-{app key}-{plan key}`; a payee starts `pending` with charges and payouts off until
+ *    {@see completePayeeOnboarding()}; an onboarding link points at a stand-in Stripe address; a
+ *    statement is the one seeded with {@see withPayeeStatement()}, else an empty month; the PDF is a
+ *    stand-in `%PDF-` document. Invoice items are listed by {@see invoiceItems()}.
  *  - Tax (0.4.6): seed what billing answers with {@see withTax()} (for nobody in particular, an
  *    organization or a country) and the fake prices every plan, subscription and preview from
  *    that answer's rate. Without a seeded answer it sends no `tax`, as an older server does.
@@ -119,7 +136,7 @@ use Illuminate\Http\Client\Request;
  * {@see requireProvisionedOrganizations()} to also refuse a subscribe or checkout for an
  * organization that was never provisioned, as the server does.
  */
-class FakeManagementTransport implements AppListTransport, BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
+class FakeManagementTransport implements AppListTransport, BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, MarketplaceTransport, OneOffCheckoutTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ReferencedSubscriptionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
 {
     use InteractsWithResourceLimits;
 
@@ -151,9 +168,9 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
     }
 
     /** @return list<array<string, mixed>> */
-    public function recordedUsageEvents(string $org): array
+    public function recordedUsageEvents(string $org, ?string $reference = null): array
     {
-        return array_values($this->usageEvents[$org] ?? []);
+        return array_values($this->usageEvents[self::subject($org, $reference)] ?? []);
     }
 
     private const string BASE_URL = 'https://billing.fake';
@@ -244,6 +261,23 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
     /** @var array<string, OrganizationApps> */
     private array $apps = [];
 
+    /** @var array<string, MarketplaceApp> */
+    private array $marketplaceApps = [];
+
+    /** @var array<string, MarketplacePayee> */
+    private array $payees = [];
+
+    /** @var array<string, array<string, PayeeStatement>> by organization, then period */
+    private array $statements = [];
+
+    /** @var array<string, list<array<string, mixed>>> by `{org}` or `{org}#{reference}` */
+    private array $invoiceItems = [];
+
+    /** @var array<string, array<string, mixed>> the item each Idempotency-Key created */
+    private array $invoiceItemKeys = [];
+
+    private int $invoiceItemSeq = 0;
+
     /** @var array<string, list<BundleConsequence>> */
     private array $consequences = [];
 
@@ -287,6 +321,40 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
         $this->apps[$org] = $apps;
 
         return $this;
+    }
+
+    /** Seed `$org`'s payout statement for its period. Without it, a period reads as an empty month in DKK. */
+    public function withPayeeStatement(string $org, PayeeStatement $statement): self
+    {
+        $this->statements[$org][$statement->period] = $statement;
+
+        return $this;
+    }
+
+    /**
+     * Finish `$org`'s Stripe onboarding, as Stripe's `account.updated` does on Billing: the payee
+     * turns `active` with charges and payouts enabled.
+     */
+    public function completePayeeOnboarding(string $org): self
+    {
+        $payee = $this->payees[$org] ?? new MarketplacePayee($org, 'pending');
+        $this->payees[$org] = new MarketplacePayee(
+            $org, 'active', $payee->country, $payee->vatId, $payee->businessName, true, true,
+            $payee->stripeAccount ?? 'acct_fake_'.substr(hash('sha256', $org), 0, 12),
+        );
+
+        return $this;
+    }
+
+    /**
+     * The invoice items added to `$org`'s subscription for `$reference` (the organization's own
+     * with null), in the order they were added, each with its `reference` and `app_plan`.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function invoiceItems(string $org, ?string $reference = null): array
+    {
+        return $this->invoiceItems[self::subject($org, $reference)] ?? [];
     }
 
     /**
@@ -625,6 +693,67 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
         $this->wire()->removePaymentMethod($org, $id);
     }
 
+    public function referencedSubscription(string $org, string $reference): ?Subscription
+    {
+        return $this->wire()->referencedSubscription($org, $reference);
+    }
+
+    public function changeReferencedPlan(string $org, string $reference, string $plan, ?string $idempotencyKey = null): ChangePreview
+    {
+        return $this->wire()->changeReferencedPlan($org, $reference, $plan, $idempotencyKey);
+    }
+
+    public function cancelReferenced(string $org, string $reference, bool $atPeriodEnd, ?string $idempotencyKey = null): Subscription
+    {
+        return $this->wire()->cancelReferenced($org, $reference, $atPeriodEnd, $idempotencyKey);
+    }
+
+    /** @param list<UsageEvent> $events */
+    public function ingestReferencedUsageEvents(string $org, string $reference, array $events): UsageEventReceipt
+    {
+        return $this->wire()->ingestReferencedUsageEvents($org, $reference, $events);
+    }
+
+    public function addInvoiceItem(string $org, string $reference, string $description, int $amountMinor, string $reason, string $idempotencyKey, ?string $appPlan = null): SubscriptionInvoiceItem
+    {
+        return $this->wire()->addInvoiceItem($org, $reference, $description, $amountMinor, $reason, $idempotencyKey, $appPlan);
+    }
+
+    public function putMarketplaceApp(string $appKey, array $app): MarketplaceApp
+    {
+        return $this->wire()->putMarketplaceApp($appKey, $app);
+    }
+
+    public function marketplaceApp(string $appKey): MarketplaceApp
+    {
+        return $this->wire()->marketplaceApp($appKey);
+    }
+
+    public function putPayee(string $org, array $attributes): MarketplacePayee
+    {
+        return $this->wire()->putPayee($org, $attributes);
+    }
+
+    public function payee(string $org): ?MarketplacePayee
+    {
+        return $this->wire()->payee($org);
+    }
+
+    public function payeeOnboardingLink(string $org, string $returnUrl, string $refreshUrl): PayeeOnboardingLink
+    {
+        return $this->wire()->payeeOnboardingLink($org, $returnUrl, $refreshUrl);
+    }
+
+    public function payeeStatement(string $org, string $period): PayeeStatement
+    {
+        return $this->wire()->payeeStatement($org, $period);
+    }
+
+    public function payeeStatementPdf(string $org, string $period): string
+    {
+        return $this->wire()->payeeStatementPdf($org, $period);
+    }
+
     /**
      * The server half: what the fake answers to `$method $path` with `$payload`. The client
      * methods above reach it over HTTP; the package's fixture test calls it directly to hold
@@ -646,6 +775,12 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
         $count = count($segments);
         $resource = $segments[0];
         $action = $segments[2] ?? null;
+        $reference = self::referenceIn($method === 'GET' ? $query : $payload);
+        $subject = static fn (string $org): string => self::subject($org, $reference);
+
+        if ($resource === 'marketplace') {
+            return $this->marketplace($method, array_slice($segments, 1), $payload, $query);
+        }
 
         return match (true) {
             $method === 'POST' && $segments === ['events'] => $this->storeUsageEvents($payload),
@@ -653,11 +788,12 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
             $method === 'GET' && $segments === ['subscriptions'] => $this->listSubscriptionChanges($query),
             $method === 'PUT' && $count === 2 && $resource === 'organizations' => $this->storeOrganization($segments[1], $payload),
             $method === 'GET' && $count === 2 && $resource === 'organizations' => $this->showOrganization($segments[1]),
-            $method === 'GET' && $count === 2 && $resource === 'subscriptions' => $this->showSubscription($segments[1]),
+            $method === 'GET' && $count === 2 && $resource === 'subscriptions' => $this->showSubscription($subject($segments[1])),
             $method === 'POST' && $segments === ['subscriptions'] => $this->storeSubscription($payload),
             $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'preview' => $this->preview($segments[1], $payload),
-            $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'change' => $this->change($segments[1], $payload),
-            $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'cancel' => $this->cancelSubscription($segments[1], $payload),
+            $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'change' => $this->change($subject($segments[1]), $payload),
+            $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'cancel' => $this->cancelSubscription($subject($segments[1]), $payload),
+            $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'invoice-items' => $this->storeInvoiceItem($subject($segments[1]), $payload, $reference),
             $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'seats' => $this->setPurchasedSeats($segments[1], $payload),
             $method === 'POST' && $count === 3 && $resource === 'subscriptions' && $action === 'reactivate' => $this->reactivateSubscription($segments[1]),
             $method === 'POST' && $count === 4 && $resource === 'subscriptions' && $action === 'cancel' && $segments[3] === 'preview' => $this->cancelPreview($segments[1], $payload),
@@ -681,6 +817,258 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
     public function openPlanChange(string $org, string $plan, string $returnUrl, ?int $seats = null, ?string $coupon = null, ?string $idempotencyKey = null): PortalSession
     {
         return $this->wire()->openPlanChange($org, $plan, $returnUrl, $seats, $coupon, $idempotencyKey);
+    }
+
+    /**
+     * Where the fake keeps a subscription: `{org}`, or `{org}#{reference}` as Billing meters it.
+     * An `{org}` that already holds a `#` is such a key (a subclass may call with one).
+     */
+    private static function subject(string $org, ?string $reference): string
+    {
+        return $reference === null || $reference === '' || str_contains($org, '#') ? $org : $org.'#'.$reference;
+    }
+
+    /** @param  array<array-key, mixed>  $input */
+    private static function referenceIn(array $input): ?string
+    {
+        $reference = $input['reference'] ?? null;
+
+        return is_string($reference) && $reference !== '' ? $reference : null;
+    }
+
+    /**
+     * `SubscriptionInvoiceController::store`: 404 without a serving subscription, 422 for a
+     * missing field or an `app_plan` no marketplace app has. The same Idempotency-Key answers the
+     * same item.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    private function storeInvoiceItem(string $subject, array $payload, ?string $reference): FakeResponse
+    {
+        if (! isset($this->subscriptions[$subject])) {
+            return FakeResponse::error(404, 'This organization has no active subscription.');
+        }
+
+        if ($this->idempotencyKey !== null && isset($this->invoiceItemKeys[$this->idempotencyKey])) {
+            return FakeResponse::json(['item' => $this->invoiceItemKeys[$this->idempotencyKey]], 201);
+        }
+
+        $amount = $payload['amount_minor'] ?? null;
+
+        foreach (['description', 'reason'] as $field) {
+            if ($this->string($payload, $field) === '') {
+                return FakeResponse::validation($field, "The {$field} field is required.");
+            }
+        }
+
+        if (! is_int($amount) || $amount === 0) {
+            return FakeResponse::validation('amount_minor', 'The amount minor field must be a non-zero integer.');
+        }
+
+        $appPlan = $this->string($payload, 'app_plan');
+
+        if ($appPlan !== '' && ! $this->knownAppPlan($appPlan)) {
+            return FakeResponse::validation('app_plan', 'The selected app plan is invalid.');
+        }
+
+        $plan = $this->plans[$this->subscriptions[$subject]->plan] ?? null;
+        $item = [
+            'id' => FakePublicId::make('pii', ++$this->invoiceItemSeq),
+            'description' => $this->string($payload, 'description'),
+            'amount_minor' => $amount,
+            'currency' => $plan->currency ?? 'DKK',
+            'reason' => $this->string($payload, 'reason'),
+            'status' => 'pending',
+            'invoice' => null,
+            'created_at' => (new DateTimeImmutable)->format(DATE_ATOM),
+        ];
+        $this->invoiceItems[$subject][] = $item + ['reference' => $reference, 'app_plan' => $appPlan !== '' ? $appPlan : null];
+
+        if ($this->idempotencyKey !== null) {
+            $this->invoiceItemKeys[$this->idempotencyKey] = $item;
+        }
+
+        return FakeResponse::json(['item' => $item], 201);
+    }
+
+    private function knownAppPlan(string $billingPlan): bool
+    {
+        foreach ($this->marketplaceApps as $app) {
+            foreach ($app->plans as $plan) {
+                if ($plan->billingPlan === $billingPlan) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * `/v1/marketplace/...`: apps, payees, onboarding links and statements.
+     *
+     * @param  list<string>  $segments  the path after `marketplace`
+     * @param  array<array-key, mixed>  $payload
+     * @param  array<array-key, mixed>  $query
+     */
+    private function marketplace(string $method, array $segments, array $payload, array $query): FakeResponse
+    {
+        $count = count($segments);
+        $kind = $segments[0] ?? '';
+        $id = $segments[1] ?? '';
+
+        return match (true) {
+            $method === 'PUT' && $count === 2 && $kind === 'apps' => $this->storeMarketplaceApp($id, $payload),
+            $method === 'GET' && $count === 2 && $kind === 'apps' => isset($this->marketplaceApps[$id])
+                ? FakeResponse::json($this->marketplaceApps[$id]->toArray())
+                : FakeResponse::error(404, 'Unknown app.'),
+            $method === 'PUT' && $count === 2 && $kind === 'payees' => $this->storePayee($id, $payload),
+            $method === 'GET' && $count === 2 && $kind === 'payees' => isset($this->payees[$id])
+                ? FakeResponse::json($this->payees[$id]->toArray())
+                : FakeResponse::error(404, 'This organization is not a payee.'),
+            $method === 'POST' && $count === 3 && $kind === 'payees' && $segments[2] === 'onboarding-link' => $this->onboardingLink($id, $payload),
+            $method === 'GET' && $count === 3 && $kind === 'payees' && $segments[2] === 'statements' => $this->statement($id, is_string($query['period'] ?? null) ? $query['period'] : ''),
+            $method === 'GET' && $count === 5 && $kind === 'payees' && $segments[2] === 'statements' && $segments[4] === 'pdf' => $this->statementPdf($id, $segments[3]),
+            default => FakeResponse::json(['message' => 'Not Found'], 404),
+        };
+    }
+
+    /** @param  array<array-key, mixed>  $payload */
+    private function storeMarketplaceApp(string $key, array $payload): FakeResponse
+    {
+        foreach (['name', 'payee', 'tax_class'] as $field) {
+            if ($this->string($payload, $field) === '') {
+                return FakeResponse::validation($field, "The {$field} field is required.");
+            }
+        }
+
+        $fee = $payload['platform_fee_bp'] ?? null;
+
+        if (! is_int($fee) || $fee < 0 || $fee > 10_000) {
+            return FakeResponse::validation('platform_fee_bp', 'The platform fee bp field must be between 0 and 10000.');
+        }
+
+        $rawPlans = $payload['plans'] ?? null;
+
+        if (! is_array($rawPlans) || ! array_is_list($rawPlans) || $rawPlans === []) {
+            return FakeResponse::validation('plans', 'The plans field is required.');
+        }
+
+        $plans = [];
+
+        foreach ($rawPlans as $index => $plan) {
+            $model = is_array($plan) ? ($plan['model'] ?? null) : null;
+
+            if (! is_array($plan) || $this->string($plan, 'key') === '' || ! in_array($model, ['free', 'recurring', 'usage', 'one_time'], true)) {
+                return FakeResponse::validation("plans.{$index}", 'Each plan needs a key and a model of free, recurring, usage or one_time.');
+            }
+
+            if ($model === 'recurring' && ! in_array($plan['interval'] ?? null, ['month', 'year'], true)) {
+                return FakeResponse::validation("plans.{$index}.interval", 'A recurring plan needs an interval of month or year.');
+            }
+
+            if ($model === 'usage' && $this->string($plan, 'meter') === '') {
+                return FakeResponse::validation("plans.{$index}.meter", 'A usage plan needs a meter.');
+            }
+
+            $trial = $plan['trial_days'] ?? null;
+            $plans[] = new MarketplaceAppPlan(
+                key: $this->string($plan, 'key'),
+                billingPlan: 'app-'.$key.'-'.$this->string($plan, 'key'),
+                model: $model,
+                prices: MarketplaceApp::money($plan['prices'] ?? null) ?? [],
+                interval: is_string($plan['interval'] ?? null) ? $plan['interval'] : null,
+                trialDays: is_int($trial) ? $trial : null,
+                meter: $this->string($plan, 'meter') !== '' ? $this->string($plan, 'meter') : null,
+                unitPrice: MarketplaceApp::money($plan['unit_price'] ?? null),
+                cap: MarketplaceApp::money($plan['cap'] ?? null),
+                base: MarketplaceApp::money($plan['base'] ?? null),
+            );
+        }
+
+        $this->marketplaceApps[$key] = new MarketplaceApp($key, $this->string($payload, 'name'), $this->string($payload, 'payee'), $fee, $this->string($payload, 'tax_class'), $plans);
+
+        // Billing's own plans, so an installation subscribes to `app-{key}-{plan}` like any plan.
+        foreach ($plans as $plan) {
+            $currency = isset($plan->prices['DKK']) ? 'DKK' : (array_key_first($plan->prices) ?? 'DKK');
+            $this->plans[$plan->billingPlan] = new Plan($plan->billingPlan, $this->string($payload, 'name').' '.$plan->key, $plan->prices[$currency] ?? 0, $currency, $plan->interval ?? 'month', []);
+        }
+
+        return FakeResponse::json($this->marketplaceApps[$key]->toArray());
+    }
+
+    /** @param  array<array-key, mixed>  $payload */
+    private function storePayee(string $org, array $payload): FakeResponse
+    {
+        foreach (['business_name', 'country', 'vat_id'] as $field) {
+            if ($this->string($payload, $field) === '') {
+                return FakeResponse::validation($field, "The {$field} field is required.");
+            }
+        }
+
+        if (preg_match('/\A[A-Za-z]{2}\z/', $this->string($payload, 'country')) !== 1) {
+            return FakeResponse::validation('country', 'The country field must be an ISO 3166-1 alpha-2 code.');
+        }
+
+        $existing = $this->payees[$org] ?? null;
+        $this->payees[$org] = new MarketplacePayee(
+            $org,
+            $existing->status ?? 'pending',
+            strtoupper($this->string($payload, 'country')),
+            $this->string($payload, 'vat_id'),
+            $this->string($payload, 'business_name'),
+            $existing->chargesEnabled ?? false,
+            $existing->payoutsEnabled ?? false,
+            $existing?->stripeAccount,
+        );
+
+        return FakeResponse::json($this->payees[$org]->toArray());
+    }
+
+    /** @param  array<array-key, mixed>  $payload */
+    private function onboardingLink(string $org, array $payload): FakeResponse
+    {
+        $payee = $this->payees[$org] ?? null;
+
+        if ($payee === null) {
+            return FakeResponse::error(404, 'This organization is not a payee.');
+        }
+
+        foreach (['return_url', 'refresh_url'] as $field) {
+            if (preg_match('#\Ahttps?://#i', $this->string($payload, $field)) !== 1) {
+                return FakeResponse::validation($field, "The {$field} field must be a valid URL.");
+            }
+        }
+
+        $account = $payee->stripeAccount ?? 'acct_fake_'.substr(hash('sha256', $org), 0, 12);
+        $this->payees[$org] = new MarketplacePayee($org, $payee->status, $payee->country, $payee->vatId, $payee->businessName, $payee->chargesEnabled, $payee->payoutsEnabled, $account);
+
+        return FakeResponse::json([
+            'url' => 'https://connect.stripe.fake/setup/e/'.$account.'/'.(++$this->sessionSeq),
+            'expires_at' => (new DateTimeImmutable('+5 minutes'))->format(DATE_ATOM),
+        ]);
+    }
+
+    private function statement(string $org, string $period): FakeResponse
+    {
+        if (! isset($this->payees[$org])) {
+            return FakeResponse::error(404, 'This organization is not a payee.');
+        }
+
+        if (preg_match('/\A\d{4}-(0[1-9]|1[0-2])\z/', $period) !== 1) {
+            return FakeResponse::validation('period', 'The period field must be YYYY-MM.');
+        }
+
+        return FakeResponse::json(($this->statements[$org][$period] ?? new PayeeStatement($period, 'DKK', 0, 0, 0, 0))->toArray());
+    }
+
+    private function statementPdf(string $org, string $period): FakeResponse
+    {
+        if (! isset($this->payees[$org])) {
+            return FakeResponse::error(404, 'This organization is not a payee.');
+        }
+
+        return FakeResponse::bytes("%PDF-1.4\n% Cbox Billing fake statement {$org} {$period}\n%%EOF\n", 'application/pdf');
     }
 
     private function wire(): HttpManagementTransport
@@ -910,6 +1298,7 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
         }
 
         $subscription = new Subscription($key, 'active', $now, $end, $end);
+        $org = self::subject($org, self::referenceIn($payload));
 
         $this->subscriptions[$org] = $subscription;
         $this->record($org, $subscription, fresh: true);
@@ -1219,6 +1608,7 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
             || count($events) < 1 || count($events) > 1000) {
             return FakeResponse::validation('events', 'An organization and 1 to 1000 events are required.');
         }
+        $org = self::subject($org, self::referenceIn($payload));
         $records = [];
         foreach ($events as $event) {
             if (! is_array($event)) {
@@ -1635,7 +2025,7 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
         return [
             'id' => $subscription->id !== '' ? $subscription->id : ($this->records[$org]['id'] ?? FakePublicId::make('sub', 0)),
             'plan' => $subscription->plan,
-            'organization_ref' => $subscription->organizationRef ?? $org,
+            'organization_ref' => $subscription->organizationRef ?? explode('#', $org, 2)[0],
             'status' => $subscription->status,
             'paused' => $subscription->isPaused(),
             'pause_reason' => $subscription->pauseReason,
@@ -1832,7 +2222,7 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
      */
     protected function taxOrganization(string $org): string
     {
-        return $org;
+        return explode('#', $org, 2)[0];
     }
 
     private static function taxKey(?string $org, ?string $country): string

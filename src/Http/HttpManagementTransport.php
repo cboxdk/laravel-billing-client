@@ -12,12 +12,14 @@ use Cbox\Billing\Client\Contracts\IdempotentSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSubscriptionTransport;
 use Cbox\Billing\Client\Contracts\InvoiceTransport;
 use Cbox\Billing\Client\Contracts\ManagementTransport;
+use Cbox\Billing\Client\Contracts\MarketplaceTransport;
 use Cbox\Billing\Client\Contracts\OneOffCheckoutTransport;
 use Cbox\Billing\Client\Contracts\OneOffQuoteTransport;
 use Cbox\Billing\Client\Contracts\OrganizationProfileTransport;
 use Cbox\Billing\Client\Contracts\OrganizationReadTransport;
 use Cbox\Billing\Client\Contracts\PlanChangeSessionTransport;
 use Cbox\Billing\Client\Contracts\PortalSectionTransport;
+use Cbox\Billing\Client\Contracts\ReferencedSubscriptionTransport;
 use Cbox\Billing\Client\Contracts\ResourceLimitTransport;
 use Cbox\Billing\Client\Contracts\SeatTransport;
 use Cbox\Billing\Client\Contracts\SubscribeOptionsTransport;
@@ -40,6 +42,8 @@ use Cbox\Billing\Client\ValueObjects\IssuedInvoiceLine;
 use Cbox\Billing\Client\ValueObjects\LimitIncrease;
 use Cbox\Billing\Client\ValueObjects\LimitIncreaseInput;
 use Cbox\Billing\Client\ValueObjects\LimitIncreasePage;
+use Cbox\Billing\Client\ValueObjects\MarketplaceApp;
+use Cbox\Billing\Client\ValueObjects\MarketplacePayee;
 use Cbox\Billing\Client\ValueObjects\MeterUsage;
 use Cbox\Billing\Client\ValueObjects\NewInvoice;
 use Cbox\Billing\Client\ValueObjects\OneOffCheckoutItem;
@@ -48,6 +52,8 @@ use Cbox\Billing\Client\ValueObjects\OneOffQuote;
 use Cbox\Billing\Client\ValueObjects\OrganizationApps;
 use Cbox\Billing\Client\ValueObjects\OrganizationBundles;
 use Cbox\Billing\Client\ValueObjects\OrganizationProfile;
+use Cbox\Billing\Client\ValueObjects\PayeeOnboardingLink;
+use Cbox\Billing\Client\ValueObjects\PayeeStatement;
 use Cbox\Billing\Client\ValueObjects\PaymentIntent;
 use Cbox\Billing\Client\ValueObjects\PaymentMethod;
 use Cbox\Billing\Client\ValueObjects\Plan;
@@ -59,6 +65,7 @@ use Cbox\Billing\Client\ValueObjects\SetupIntent;
 use Cbox\Billing\Client\ValueObjects\Subscription;
 use Cbox\Billing\Client\ValueObjects\SubscriptionChange;
 use Cbox\Billing\Client\ValueObjects\SubscriptionDiscount;
+use Cbox\Billing\Client\ValueObjects\SubscriptionInvoiceItem;
 use Cbox\Billing\Client\ValueObjects\SubscriptionPage;
 use Cbox\Billing\Client\ValueObjects\SubscriptionResult;
 use Cbox\Billing\Client\ValueObjects\UsageEvent;
@@ -86,7 +93,7 @@ use Throwable;
  * value pulled off the wire is validated and cast explicitly; a missing or wrong-typed
  * required field is a malformed response, not a silent default.
  */
-class HttpManagementTransport implements AppListTransport, BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, OneOffCheckoutTransport, OneOffQuoteTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
+class HttpManagementTransport implements AppListTransport, BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, MarketplaceTransport, OneOffCheckoutTransport, OneOffQuoteTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ReferencedSubscriptionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
 {
     public function __construct(
         private readonly HttpFactory $http,
@@ -378,6 +385,140 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
         $path = '/subscriptions/'.rawurlencode($org).'/reactivate';
 
         return $this->toSubscription($this->postWithHeaders($path, [], $idempotencyKey === null ? [] : ['Idempotency-Key' => $idempotencyKey]), $path);
+    }
+
+    public function referencedSubscription(string $org, string $reference): ?Subscription
+    {
+        $path = '/subscriptions/'.rawurlencode($org);
+
+        try {
+            $body = $this->get($path, ['reference' => $reference]);
+        } catch (BillingRefused $e) {
+            if ($e->status === 404 && $this->isControllerNotFound($e->body)) {
+                return null;
+            }
+
+            throw $e;
+        }
+
+        $raw = $body['subscription'] ?? $body;
+
+        if (! is_array($raw) || ! is_string($raw['plan'] ?? null)) {
+            return null;
+        }
+
+        return $this->toSubscription($raw, '/subscriptions/{org}');
+    }
+
+    public function changeReferencedPlan(string $org, string $reference, string $plan, ?string $idempotencyKey = null): ChangePreview
+    {
+        $path = '/subscriptions/'.rawurlencode($org).'/change';
+
+        return $this->toChangePreview($this->postWithHeaders($path, ['plan' => $plan, 'reference' => $reference], $this->idempotency($idempotencyKey)), $path);
+    }
+
+    public function cancelReferenced(string $org, string $reference, bool $atPeriodEnd, ?string $idempotencyKey = null): Subscription
+    {
+        $path = '/subscriptions/'.rawurlencode($org).'/cancel';
+
+        return $this->toSubscription($this->postWithHeaders($path, ['at_period_end' => $atPeriodEnd, 'reference' => $reference], $this->idempotency($idempotencyKey)), $path);
+    }
+
+    /** @param list<UsageEvent> $events */
+    public function ingestReferencedUsageEvents(string $org, string $reference, array $events): UsageEventReceipt
+    {
+        UsageEvent::validateBatch($org, $events);
+        $body = $this->post('/events', ['org' => $org, 'reference' => $reference,
+            'events' => array_map(static fn (UsageEvent $event): array => $event->toArray(), $events)]);
+
+        return UsageEventReceipt::fromResponse($body, $events);
+    }
+
+    /**
+     * `POST /v1/subscriptions/{org}/invoice-items`: 201 `{item}`, or 202 `{status: pending_approval,
+     * approval}` when Billing holds it for an approval.
+     */
+    public function addInvoiceItem(string $org, string $reference, string $description, int $amountMinor, string $reason, string $idempotencyKey, ?string $appPlan = null): SubscriptionInvoiceItem
+    {
+        $path = '/subscriptions/'.rawurlencode($org).'/invoice-items';
+        $payload = ['reference' => $reference, 'description' => $description, 'amount_minor' => $amountMinor, 'reason' => $reason]
+            + ($appPlan === null ? [] : ['app_plan' => $appPlan]);
+
+        return SubscriptionInvoiceItem::fromResponse($this->postWithHeaders($path, $payload, $this->idempotency($idempotencyKey)), $path);
+    }
+
+    public function putMarketplaceApp(string $appKey, array $app): MarketplaceApp
+    {
+        $path = '/marketplace/apps/'.rawurlencode($appKey);
+
+        return MarketplaceApp::fromResponse($this->put($path, $app), $path);
+    }
+
+    public function marketplaceApp(string $appKey): MarketplaceApp
+    {
+        $path = '/marketplace/apps/'.rawurlencode($appKey);
+
+        return MarketplaceApp::fromResponse($this->get($path), $path);
+    }
+
+    public function putPayee(string $org, array $attributes): MarketplacePayee
+    {
+        $path = '/marketplace/payees/'.rawurlencode($org);
+
+        return MarketplacePayee::fromResponse($this->put($path, $attributes), $path);
+    }
+
+    /** A 404 with the controller's `{error}` body is "no payee yet"; a route 404 still throws. */
+    public function payee(string $org): ?MarketplacePayee
+    {
+        $path = '/marketplace/payees/'.rawurlencode($org);
+
+        try {
+            return MarketplacePayee::fromResponse($this->get($path), $path);
+        } catch (BillingRefused $e) {
+            if ($e->status === 404 && $this->isControllerNotFound($e->body)) {
+                return null;
+            }
+
+            throw $e;
+        }
+    }
+
+    public function payeeOnboardingLink(string $org, string $returnUrl, string $refreshUrl): PayeeOnboardingLink
+    {
+        $path = '/marketplace/payees/'.rawurlencode($org).'/onboarding-link';
+        $body = $this->post($path, ['return_url' => $returnUrl, 'refresh_url' => $refreshUrl]);
+        $raw = is_array($body['link'] ?? null) ? $body['link'] : $body;
+
+        return new PayeeOnboardingLink($this->stringField($raw, 'url', $path), $this->date($raw['expires_at'] ?? null));
+    }
+
+    public function payeeStatement(string $org, string $period): PayeeStatement
+    {
+        $path = '/marketplace/payees/'.rawurlencode($org).'/statements';
+
+        return PayeeStatement::fromResponse($this->get($path, ['period' => $period]), $path);
+    }
+
+    public function payeeStatementPdf(string $org, string $period): string
+    {
+        $path = '/marketplace/payees/'.rawurlencode($org).'/statements/'.rawurlencode($period).'/pdf';
+
+        try {
+            $response = $this->request()->accept('application/pdf')->get($this->url($path));
+        } catch (ConnectionException $e) {
+            throw TransportException::unreachable($path, $e);
+        }
+
+        if (! $response->successful()) {
+            throw TransportException::fromResponse($path, $response);
+        }
+
+        if (! str_contains(strtolower($response->header('Content-Type')), 'application/pdf')) {
+            throw TransportException::malformed($path, 'expected application/pdf');
+        }
+
+        return $response->body();
     }
 
     /** `GET /v1/organizations/{org}/apps?locale=`: the app switcher's list. */
@@ -1223,6 +1364,37 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
         if (! $response->successful()) {
             throw TransportException::fromResponse($path, $response);
         }
+    }
+
+    /**
+     * A PUT whose answer is read.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function put(string $path, array $payload): array
+    {
+        try {
+            $response = $this->request()->put($this->url($path), $payload);
+        } catch (ConnectionException $e) {
+            throw TransportException::unreachable($path, $e);
+        }
+
+        if (! $response->successful()) {
+            throw TransportException::fromResponse($path, $response);
+        }
+
+        return $this->decode($response->json(), $path);
+    }
+
+    /** @return array<string, string> */
+    private function idempotency(?string $key): array
+    {
+        if ($key !== null && ($key === '' || strlen($key) > 190)) {
+            throw new InvalidArgumentException('Idempotency key must contain 1–190 bytes.');
+        }
+
+        return $key === null ? [] : ['Idempotency-Key' => $key];
     }
 
     /**
