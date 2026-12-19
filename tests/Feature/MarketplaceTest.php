@@ -126,6 +126,7 @@ it('puts a payee and reads it back, with no payee as null', function (): void {
         'billing.test/api/v1/marketplace/payees/org_dev' => Http::response(['payee' => $payee]),
         'billing.test/api/v1/marketplace/payees/org_new' => Http::response(['error' => 'This organization is not a payee.'], 404),
         'billing.test/api/v1/marketplace/payees/org_route' => Http::response(['message' => 'Not Found'], 404),
+        'billing.test/api/v1/marketplace/payees/org_off' => Http::response(['error' => 'marketplace_disabled', 'message' => 'The marketplace is not enabled on this Billing.'], 404),
     ]);
     $body = ['business_name' => 'Dev ApS', 'country' => 'DK', 'vat_id' => 'DK12345678'];
 
@@ -139,7 +140,9 @@ it('puts a payee and reads it back, with no payee as null', function (): void {
         ->and($put->vatId)->toBe('DK12345678')
         ->and($read?->businessName)->toBe('Dev ApS')
         ->and(marketplaceHttp()->payee('org_new'))->toBeNull()
-        ->and(fn () => marketplaceHttp()->payee('org_route'))->toThrow(BillingRefused::class);
+        ->and(fn () => marketplaceHttp()->payee('org_route'))->toThrow(BillingRefused::class)
+        // A Billing with the marketplace switched off is a refusal, not "no payee".
+        ->and(fn () => marketplaceHttp()->payee('org_off'))->toThrow(fn (BillingRefused $e) => expect($e->errorCode())->toBe('marketplace_disabled'));
 
     Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT'
         && $request->url() === 'https://billing.test/api/v1/marketplace/payees/org_dev'

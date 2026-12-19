@@ -4,9 +4,9 @@ All notable changes to `cboxdk/laravel-billing-client`. The package is 0.x: a mi
 release may change behaviour, and every such change is listed with an upgrade note.
 
 
-## [Unreleased]
+## [0.8.0] - 2026-12-19
 
-Paid marketplace apps: their plans, the developers Billing pays, and one installation's subscription by its reference. Additive: `^0.7` keeps resolving. The app endpoints match Billing's `apps/marketplace-payouts`; the payee and statement endpoints are written against the agreed contract while Billing builds them (scopes `marketplace:read`, `marketplace:write`).
+Paid marketplace apps: their plans, the developers Billing pays, and one installation's subscription by its reference. Nothing existing changes, but this is a new minor: an app constrained to `^0.7` must widen to `^0.7 || ^0.8` (or `^0.8`) to get it. Every endpoint matches Cbox Billing's marketplace (cbox-billing #569; scopes `marketplace:read`, `marketplace:write`). A Billing that has the marketplace switched off (`CBOX_BILLING_MARKETPLACE_ENABLED`) refuses these calls with 404 `marketplace_disabled`, which reaches you as `BillingRefused` with that `errorCode()`.
 
 ### Added
 
@@ -14,7 +14,7 @@ Paid marketplace apps: their plans, the developers Billing pays, and one install
 - `chargeAppPlan($org, $appKey, $planKey, $idempotencyKey, $reference)`: an app's one-time charge, `POST /v1/subscriptions/{org}/invoice-items` with `app_plan: {app_key}/{plan_key}` alone; Billing prices the line from the plan in the account currency.
 - `addInvoiceItem($org, $description, $amountMinor, $reason, $idempotencyKey, $reference)`: a plain one-off line or credit on the next invoice. An item Billing holds for an approval reads `isPendingApproval()`. Both need an operator token.
 - `BillingRefused::errorCode()`: Billing's code from a refusal's `code` or `error`, such as `app_reference_required`, `app_plan_unavailable` and `app_cancels_at_period_end`; null when the body carries a sentence instead.
-- `putPayee($org, $attributes)`, `payee($org)` (null when Billing has none) and `payeeOnboardingLink($org, $returnUrl, $refreshUrl)`: the developer organization Billing pays through Stripe Connect, and the onboarding link to send its owner to.
+- `putPayee($org, $attributes)`, `payee($org)` (null when Billing has none; `marketplace_disabled` still throws) and `payeeOnboardingLink($org, $returnUrl, $refreshUrl)`: the developer organization Billing pays through Stripe Connect, and the onboarding link to send its owner to.
 - `payeeStatement($org, $period)` and `payeeStatementPdf($org, $period)`: the monthly statement (`gross`, Cbox's `fee`, `refunds`, `net`, `carried_over`, `payout`) for `YYYY-MM`, and its PDF bytes.
 - `reference` on `subscription()`, `changePlan()`, `cancel()` and `ingestUsageEvents()`: they act on the organization's subscription for that reference (an app installation `{organization}:{app key}`) and leave its others alone. Subscribe already took one.
 - Behind two new contracts, `MarketplaceTransport` and `ReferencedSubscriptionTransport`; the HTTP transport and the fake implement both, and a transport of your own without them gets an `UnsupportedOperation`.
