@@ -438,20 +438,40 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
      * `POST /v1/subscriptions/{org}/invoice-items`: 201 `{item}`, or 202 `{status: pending_approval,
      * approval}` when Billing holds it for an approval.
      */
-    public function addInvoiceItem(string $org, string $reference, string $description, int $amountMinor, string $reason, string $idempotencyKey, ?string $appPlan = null): SubscriptionInvoiceItem
+    public function addInvoiceItem(string $org, string $description, int $amountMinor, string $reason, string $idempotencyKey, ?string $reference = null): SubscriptionInvoiceItem
     {
         $path = '/subscriptions/'.rawurlencode($org).'/invoice-items';
-        $payload = ['reference' => $reference, 'description' => $description, 'amount_minor' => $amountMinor, 'reason' => $reason]
-            + ($appPlan === null ? [] : ['app_plan' => $appPlan]);
+        $payload = ['description' => $description, 'amount_minor' => $amountMinor, 'reason' => $reason]
+            + ($reference === null ? [] : ['reference' => $reference]);
 
         return SubscriptionInvoiceItem::fromResponse($this->postWithHeaders($path, $payload, $this->idempotency($idempotencyKey)), $path);
     }
 
+    /** Billing prohibits `description` and `amount_minor` beside `app_plan`: the plan prices the line. */
+    public function chargeAppPlan(string $org, string $appKey, string $planKey, string $idempotencyKey, ?string $reference = null): SubscriptionInvoiceItem
+    {
+        $path = '/subscriptions/'.rawurlencode($org).'/invoice-items';
+        $payload = ['app_plan' => $appKey.'/'.$planKey] + ($reference === null ? [] : ['reference' => $reference]);
+
+        return SubscriptionInvoiceItem::fromResponse($this->postWithHeaders($path, $payload, $this->idempotency($idempotencyKey)), $path);
+    }
+
+    /** 201 for a new app, 200 otherwise; both with `price_changes`. */
     public function putMarketplaceApp(string $appKey, array $app): MarketplaceApp
     {
         $path = '/marketplace/apps/'.rawurlencode($appKey);
 
-        return MarketplaceApp::fromResponse($this->put($path, $app), $path);
+        try {
+            $response = $this->request()->put($this->url($path), $app);
+        } catch (ConnectionException $e) {
+            throw TransportException::unreachable($path, $e);
+        }
+
+        if (! $response->successful()) {
+            throw TransportException::fromResponse($path, $response);
+        }
+
+        return MarketplaceApp::fromResponse($this->decode($response->json(), $path), $path, $response->status() === 201);
     }
 
     public function marketplaceApp(string $appKey): MarketplaceApp

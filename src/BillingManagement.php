@@ -194,6 +194,11 @@ class BillingManagement
      * trial (a BillingRefused with `billing_anchor_date_out_of_range` or
      * `billing_anchor_date_with_trial`). Either needs a Billing server from 2026-11-25 on.
      *
+     * A marketplace app plan (`app-{app key}-{plan key}`) needs the reference
+     * `{organization}:{app key}`. Billing refuses it otherwise with a 422 whose
+     * {@see BillingRefused::errorCode()} is `app_reference_required`, and a one-time or retired app
+     * plan with `app_plan_unavailable`.
+     *
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
      * @throws UnsupportedOperation when `reference` or `billingAnchorDate` is given and the transport does not implement {@see SubscribeOptionsTransport}
      */
@@ -237,7 +242,9 @@ class BillingManagement
      * the proration lines. This signature previously claimed a Subscription that the endpoint has
      * never returned, so the method threw on every call.
      *
-     * With `reference`, the change applies to the subscription for that reference.
+     * With `reference`, the change applies to the subscription for that reference. An app
+     * subscription changes only to another plan of the same app; anything else is a 422 with
+     * {@see BillingRefused::errorCode()} `app_plan_unavailable`.
      *
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
      * @throws UnsupportedOperation when `reference` is given and the transport does not implement {@see ReferencedSubscriptionTransport}
@@ -303,7 +310,9 @@ class BillingManagement
      * Before 0.4.0 the default was immediate, which cut a paying customer off mid-period.
      *
      * With `reference`, it cancels the subscription for that reference (a marketplace app
-     * installation `{organization}:{app key}`) and leaves the organization's others alone.
+     * installation `{organization}:{app key}`) and leaves the organization's others alone. An app
+     * subscription only cancels at period end: `atPeriodEnd: false` is a 422 with
+     * {@see BillingRefused::errorCode()} `app_cancels_at_period_end`.
      *
      * @throws BillingRefused when billing refuses (no subscription → 404)
      * @throws BillingUnavailable when billing cannot answer
@@ -799,24 +808,47 @@ class BillingManagement
     }
 
     /**
-     * Add `$amountMinor` (minor units of the subscription's currency, excluding VAT) to the next
-     * invoice of `org`'s subscription for `reference`, such as a marketplace app's one-time charge.
-     * `appPlan` names the app plan it is for, so Billing attributes the line to the app's payee.
-     * Billing may hold the item for an approval: {@see SubscriptionInvoiceItem::isPendingApproval()}.
+     * Add `$amountMinor` (minor units of the account currency, excluding VAT; negative for a
+     * credit) to the next invoice of `org`'s subscription for `reference` (its own with null).
+     * Needs an operator token (one without an organization). Billing may hold a large credit for
+     * an approval: {@see SubscriptionInvoiceItem::isPendingApproval()}. A marketplace app's one-time
+     * charge is {@see chargeAppPlan()}.
      *
-     * @throws TransportException a BillingRefused when billing says no (404 with no subscription for the reference, 409 once it cannot take items), a BillingUnavailable when it cannot answer
+     * @throws TransportException a BillingRefused when billing says no (404 with no subscription for the reference, 409 `no_next_invoice`, 403 for a token bound to an organization), a BillingUnavailable when it cannot answer
      * @throws UnsupportedOperation when the transport does not implement {@see ReferencedSubscriptionTransport}
      */
-    public function addInvoiceItem(string $org, string $reference, string $description, int $amountMinor, string $reason, string $idempotencyKey, ?string $appPlan = null): SubscriptionInvoiceItem
+    public function addInvoiceItem(string $org, string $description, int $amountMinor, string $reason, string $idempotencyKey, ?string $reference = null): SubscriptionInvoiceItem
     {
-        return $this->referencedTransport(__FUNCTION__)->addInvoiceItem($org, $reference, $description, $amountMinor, $reason, $idempotencyKey, $appPlan);
+        return $this->referencedTransport(__FUNCTION__)->addInvoiceItem($org, $description, $amountMinor, $reason, $idempotencyKey, $reference);
+    }
+
+    /**
+     * Charge `org` the one-time plan `$planKey` of marketplace app `$appKey` (`setup` of `labels`):
+     * a line on the next invoice of its subscription for `reference` (its own with null), with the
+     * plan's name and price in the account's currency, attributed to the app's payee. Needs an
+     * operator token bound to the app's product. Billing refuses a plan that is not one-time or
+     * no longer sold with a 422 whose {@see BillingRefused::errorCode()} is `app_plan_unavailable`,
+     * and a plan without a price in the account's currency with `plan_currency_unavailable`.
+     *
+     * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when the transport does not implement {@see MarketplaceTransport}
+     */
+    public function chargeAppPlan(string $org, string $appKey, string $planKey, string $idempotencyKey, ?string $reference = null): SubscriptionInvoiceItem
+    {
+        return $this->marketplaceTransport(__FUNCTION__)->chargeAppPlan($org, $appKey, $planKey, $idempotencyKey, $reference);
     }
 
     /**
      * Create or replace the marketplace app `$appKey` with its plans. Each plan comes back with the
-     * Billing plan key to subscribe an installation to ({@see MarketplaceApp::plan()}).
+     * Billing plan key to subscribe an installation to ({@see MarketplaceApp::plan()}). The answer
+     * says whether the app was `created` and, per plan whose terms changed, how many subscribers
+     * moved now and how many got notice ({@see MarketplaceApp::$priceChanges}). A plan left out is no
+     * longer sold; whoever holds it keeps it. `platform_fee_bp` defaults to 2000 and `tax_class` to
+     * `digital_service`. A usage plan needs a `meter`, a `unit_price` and a `cap` of `{units}` or
+     * `{amount, currency}`. Billing refuses a spec it cannot sell with a 422 and a sentence in
+     * `error`. Needs an operator token bound to the product the app is sold under.
      *
-     * @param  array{name: string, payee: string, platform_fee_bp: int, tax_class: string, plans: list<array{key: string, model: string, prices: array<string, int>, interval?: string, trial_days?: int, meter?: string, unit_price?: array<string, int>, cap?: array<string, int>, base?: array<string, int>}>}  $app
+     * @param  array{name: string, payee: string, platform_fee_bp?: int, tax_class?: string, plans: list<array{key: string, name?: string, model: string, prices?: array<string, int>, interval?: string, trial_days?: int, meter?: string, unit_price?: array<string, int>, cap?: array{units: int}|array{amount: int, currency: string}, base?: array<string, int>}>}  $app
      *
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
      * @throws UnsupportedOperation when the transport does not implement {@see MarketplaceTransport}

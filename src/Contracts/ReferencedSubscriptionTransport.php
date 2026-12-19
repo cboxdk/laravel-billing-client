@@ -58,11 +58,12 @@ interface ReferencedSubscriptionTransport
     public function ingestReferencedUsageEvents(string $org, string $reference, array $events): UsageEventReceipt;
 
     /**
-     * `POST /v1/subscriptions/{org}/invoice-items` with `reference`: add `$amountMinor` to the
-     * subscription's next invoice. `$appPlan` names the marketplace app plan the amount is for, so
-     * Billing attributes the line to the app's payee.
+     * `POST /v1/subscriptions/{org}/invoice-items`: add `$amountMinor` (negative for a credit) to
+     * the next invoice of the subscription for `$reference` (the organization's own with null).
+     * Needs an operator token. A marketplace app's one-time charge is
+     * {@see MarketplaceTransport::chargeAppPlan()}.
      *
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
      */
-    public function addInvoiceItem(string $org, string $reference, string $description, int $amountMinor, string $reason, string $idempotencyKey, ?string $appPlan = null): SubscriptionInvoiceItem;
+    public function addInvoiceItem(string $org, string $description, int $amountMinor, string $reason, string $idempotencyKey, ?string $reference = null): SubscriptionInvoiceItem;
 }

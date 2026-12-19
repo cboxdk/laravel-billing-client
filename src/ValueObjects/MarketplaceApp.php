@@ -9,11 +9,17 @@ use Cbox\Billing\Client\Exceptions\TransportException;
 /**
  * A paid third-party app as Billing sells it: who is paid for it (`payee`, the developer
  * organization), the share Cbox keeps in basis points (2000 is 20 %), the tax class its lines are
- * taxed by, and its plans.
+ * taxed by, and its plans, including ones no longer sold (`active` false).
+ *
+ * The answer to a put also says whether it `created` the app (Billing's 201) and, per plan whose
+ * terms changed, what happened to its subscribers (`priceChanges`). A read leaves both empty.
  */
 readonly class MarketplaceApp
 {
-    /** @param  list<MarketplaceAppPlan>  $plans */
+    /**
+     * @param  list<MarketplaceAppPlan>  $plans
+     * @param  list<AppPriceChange>  $priceChanges
+     */
     public function __construct(
         public string $key,
         public string $name,
@@ -21,13 +27,17 @@ readonly class MarketplaceApp
         public int $platformFeeBp,
         public ?string $taxClass = null,
         public array $plans = [],
+        public ?string $id = null,
+        public ?string $product = null,
+        public array $priceChanges = [],
+        public bool $created = false,
     ) {}
 
-    /** The plan with `$key`, or null. */
+    /** The plan with `$key` (the app's own key, `pro`, or Billing's, `app-labels-pro`), or null. */
     public function plan(string $key): ?MarketplaceAppPlan
     {
         foreach ($this->plans as $plan) {
-            if ($plan->key === $key) {
+            if ($plan->key === $key || $plan->billingPlan === $key) {
                 return $plan;
             }
         }
@@ -39,8 +49,10 @@ readonly class MarketplaceApp
     public function toArray(): array
     {
         return [
+            'id' => $this->id,
             'key' => $this->key,
             'name' => $this->name,
+            'product' => $this->product,
             'payee' => $this->payee,
             'platform_fee_bp' => $this->platformFeeBp,
             'tax_class' => $this->taxClass,
@@ -49,16 +61,16 @@ readonly class MarketplaceApp
     }
 
     /**
-     * Read Billing's answer: the app itself, or wrapped in `app` or `data`. A plan without a
-     * Billing plan key gets the one Billing names it by, `app-{app key}-{plan key}`.
+     * Read Billing's answer. Each plan's Billing key is its `plan`; an answer without one gets the
+     * key Billing names it by, `app-{app key}-{plan key}`. `$created` is whether Billing answered 201.
      *
      * @param  array<array-key, mixed>  $body
      *
      * @throws TransportException a malformed answer
      */
-    public static function fromResponse(array $body, string $path): self
+    public static function fromResponse(array $body, string $path, bool $created = false): self
     {
-        $raw = is_array($body['app'] ?? null) ? $body['app'] : (is_array($body['data'] ?? null) ? $body['data'] : $body);
+        $raw = $body;
         $key = $raw['key'] ?? null;
         $fee = $raw['platform_fee_bp'] ?? null;
 
@@ -77,19 +89,37 @@ readonly class MarketplaceApp
                 throw TransportException::malformed($path, 'invalid plan row');
             }
 
-            $trial = $plan['trial_days'] ?? null;
+            $text = static fn (string $field): ?string => is_string($plan[$field] ?? null) && $plan[$field] !== '' ? $plan[$field] : null;
+            $int = static fn (string $field): ?int => is_int($plan[$field] ?? null) ? $plan[$field] : null;
             $plans[] = new MarketplaceAppPlan(
                 key: $plan['key'],
-                billingPlan: is_string($plan['billing_plan'] ?? null) && $plan['billing_plan'] !== '' ? $plan['billing_plan'] : "app-{$key}-{$plan['key']}",
+                billingPlan: $text('plan') ?? "app-{$key}-{$plan['key']}",
                 model: $plan['model'],
                 prices: self::money($plan['prices'] ?? null) ?? [],
-                interval: is_string($plan['interval'] ?? null) ? $plan['interval'] : null,
-                trialDays: is_int($trial) ? $trial : null,
-                meter: is_string($plan['meter'] ?? null) ? $plan['meter'] : null,
+                interval: $text('interval'),
+                trialDays: $int('trial_days'),
+                meter: $text('meter'),
                 unitPrice: self::money($plan['unit_price'] ?? null),
-                cap: self::money($plan['cap'] ?? null),
+                cap: UsageCap::from($plan['cap'] ?? null),
                 base: self::money($plan['base'] ?? null),
+                id: $text('id'),
+                planId: $text('plan_id'),
+                name: $text('name'),
+                active: ($plan['active'] ?? true) !== false,
+                version: $int('version'),
+                meterKey: $text('meter_key'),
             );
+        }
+
+        $changes = [];
+
+        foreach (is_array($raw['price_changes'] ?? null) ? $raw['price_changes'] : [] as $change) {
+            if (! is_array($change) || ! is_string($change['plan'] ?? null) || ! is_int($change['version'] ?? null)) {
+                throw TransportException::malformed($path, 'invalid price change row');
+            }
+
+            $count = static fn (string $field): int => is_int($change[$field] ?? null) ? $change[$field] : 0;
+            $changes[] = new AppPriceChange($change['plan'], $change['version'], $count('moved_now'), $count('noticed'), $count('notice_days'));
         }
 
         return new self(
@@ -99,6 +129,10 @@ readonly class MarketplaceApp
             platformFeeBp: $fee,
             taxClass: is_string($raw['tax_class'] ?? null) ? $raw['tax_class'] : null,
             plans: $plans,
+            id: is_string($raw['id'] ?? null) ? $raw['id'] : null,
+            product: is_string($raw['product'] ?? null) ? $raw['product'] : null,
+            priceChanges: $changes,
+            created: $created,
         );
     }
 

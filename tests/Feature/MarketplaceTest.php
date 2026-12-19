@@ -37,10 +37,10 @@ function reviewsApp(): array
         'platform_fee_bp' => 2000,
         'tax_class' => 'digital_service',
         'plans' => [
-            ['key' => 'free', 'model' => 'free', 'prices' => ['DKK' => 0, 'EUR' => 0]],
+            ['key' => 'free', 'model' => 'free'],
             ['key' => 'pro', 'model' => 'recurring', 'prices' => ['DKK' => 4900, 'EUR' => 659], 'interval' => 'month', 'trial_days' => 14],
-            ['key' => 'metered', 'model' => 'usage', 'prices' => ['DKK' => 0, 'EUR' => 0], 'meter' => 'reviews.sent',
-                'unit_price' => ['DKK' => 50, 'EUR' => 7], 'cap' => ['DKK' => 50000, 'EUR' => 6700], 'base' => ['DKK' => 1000, 'EUR' => 134]],
+            ['key' => 'metered', 'name' => 'Pay per review', 'model' => 'usage', 'meter' => 'sent',
+                'unit_price' => ['DKK' => 50, 'EUR' => 7], 'cap' => ['units' => 1000], 'base' => ['DKK' => 1000, 'EUR' => 134]],
             ['key' => 'import', 'model' => 'one_time', 'prices' => ['DKK' => 29900, 'EUR' => 4000]],
         ],
     ];
@@ -59,30 +59,50 @@ function statementBody(): array
 
 // --- Over HTTP ----------------------------------------------------------------------------
 
-it('puts an app with its plans and reads each plan’s Billing plan key', function (): void {
-    $answer = reviewsApp();
-    $answer['key'] = 'reviews';
-    $answer['plans'][1]['billing_plan'] = 'app-reviews-pro';
-    Http::fake(['billing.test/api/v1/marketplace/apps/reviews' => Http::response(['app' => $answer])]);
+it('puts an app, reads each plan’s Billing key from `plan`, the cap and the price changes', function (): void {
+    Http::fakeSequence('billing.test/api/v1/marketplace/apps/labels')
+        ->push(['id' => 'mapp_1', 'key' => 'labels', 'name' => 'Shipping Labels', 'product' => 'commerce', 'payee' => 'org_dev',
+            'platform_fee_bp' => 2000, 'tax_class' => 'digital_service', 'plans' => [
+                ['key' => 'pro', 'id' => 'mapl_1', 'plan' => 'app-labels-pro', 'plan_id' => 'pln_1', 'name' => 'Shipping Labels · Pro', 'model' => 'recurring',
+                    'active' => true, 'interval' => 'month', 'prices' => ['DKK' => 4900, 'EUR' => 700], 'base' => null, 'trial_days' => 14,
+                    'meter' => null, 'meter_key' => null, 'unit_price' => null, 'cap' => null, 'version' => 1],
+                ['key' => 'metered', 'id' => 'mapl_2', 'plan' => 'app-labels-metered', 'plan_id' => 'pln_2', 'name' => 'Shipping Labels · Pay per label', 'model' => 'usage',
+                    'active' => true, 'interval' => null, 'prices' => null, 'base' => ['DKK' => 0, 'EUR' => 0], 'trial_days' => null,
+                    'meter' => 'labels', 'meter_key' => 'app.labels.labels', 'unit_price' => ['DKK' => 150, 'EUR' => 20], 'cap' => ['units' => 1000], 'version' => 1],
+                ['key' => 'capped', 'id' => 'mapl_3', 'plan' => 'app-labels-capped', 'plan_id' => 'pln_3', 'model' => 'usage', 'active' => false,
+                    'unit_price' => ['DKK' => 150], 'cap' => ['amount' => 500000, 'currency' => 'DKK'], 'version' => 3],
+            ], 'created_at' => '2026-12-19T09:00:00+00:00', 'price_changes' => []], 201)
+        ->push(['key' => 'labels', 'name' => 'Shipping Labels', 'payee' => 'org_dev', 'platform_fee_bp' => 2000, 'plans' => [],
+            'price_changes' => [['plan' => 'app-labels-pro', 'version' => 2, 'moved_now' => 0, 'noticed' => 12, 'notice_days' => 30]]]);
 
-    $app = marketplaceHttp()->putMarketplaceApp('reviews', reviewsApp());
+    $created = marketplaceHttp()->putMarketplaceApp('labels', reviewsApp());
+    $updated = marketplaceHttp()->putMarketplaceApp('labels', reviewsApp());
+    $pro = $created->plan('pro');
+    $metered = $created->plan('app-labels-metered');
 
-    expect($app->key)->toBe('reviews')
-        ->and($app->payee)->toBe('org_dev')
-        ->and($app->platformFeeBp)->toBe(2000)
-        ->and($app->taxClass)->toBe('digital_service')
-        ->and($app->plan('pro')?->billingPlan)->toBe('app-reviews-pro')
-        ->and($app->plan('pro')?->prices)->toBe(['DKK' => 4900, 'EUR' => 659])
-        ->and($app->plan('pro')?->trialDays)->toBe(14)
-        // Without `billing_plan` it is the name Billing gives it.
-        ->and($app->plan('metered')?->billingPlan)->toBe('app-reviews-metered')
-        ->and($app->plan('metered')?->unitPrice)->toBe(['DKK' => 50, 'EUR' => 7])
-        ->and($app->plan('metered')?->cap)->toBe(['DKK' => 50000, 'EUR' => 6700])
-        ->and($app->plan('metered')?->base)->toBe(['DKK' => 1000, 'EUR' => 134])
-        ->and($app->plan('import')?->model)->toBe('one_time');
+    expect($created->created)->toBeTrue()
+        ->and($created->id)->toBe('mapp_1')
+        ->and($created->product)->toBe('commerce')
+        ->and($created->priceChanges)->toBe([])
+        ->and($pro?->billingPlan)->toBe('app-labels-pro')
+        ->and([$pro?->id, $pro?->planId, $pro?->name, $pro?->version, $pro?->active])->toBe(['mapl_1', 'pln_1', 'Shipping Labels · Pro', 1, true])
+        ->and($pro?->prices)->toBe(['DKK' => 4900, 'EUR' => 700])
+        ->and($pro?->trialDays)->toBe(14)
+        ->and($pro?->cap)->toBeNull()
+        ->and($metered?->key)->toBe('metered')
+        ->and($metered?->prices)->toBe([])
+        ->and($metered?->base)->toBe(['DKK' => 0, 'EUR' => 0])
+        ->and($metered?->meterKey)->toBe('app.labels.labels')
+        ->and($metered?->unitPrice)->toBe(['DKK' => 150, 'EUR' => 20])
+        ->and($metered?->cap?->units)->toBe(1000)
+        ->and($metered?->cap?->toArray())->toBe(['units' => 1000])
+        ->and($created->plan('capped')?->cap?->toArray())->toBe(['amount' => 500000, 'currency' => 'DKK'])
+        ->and($created->plan('capped')?->active)->toBeFalse()
+        ->and($updated->created)->toBeFalse()
+        ->and($updated->priceChanges[0]->toArray())->toBe(['plan' => 'app-labels-pro', 'version' => 2, 'moved_now' => 0, 'noticed' => 12, 'notice_days' => 30]);
 
     Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT'
-        && $request->url() === 'https://billing.test/api/v1/marketplace/apps/reviews'
+        && $request->url() === 'https://billing.test/api/v1/marketplace/apps/labels'
         && $request->hasHeader('Authorization', 'Bearer secret-token')
         && $request->data() === reviewsApp());
 });
@@ -209,25 +229,71 @@ it('names the reference on a read, a change, a cancel and usage events', functio
         && $request['org'] === 'org_m' && $request['reference'] === 'org_m:reviews' && count($request['events']) === 1);
 });
 
-it('adds an invoice item for an app plan, and reads one held for approval', function (): void {
+it('adds a plain invoice item, and reads one held for approval', function (): void {
     Http::fakeSequence('billing.test/api/v1/subscriptions/org_m/invoice-items')
-        ->push(['item' => ['id' => 'pii_1', 'description' => 'Reviews import', 'amount_minor' => 29900, 'currency' => 'DKK',
-            'reason' => 'app install', 'status' => 'pending', 'invoice' => null, 'created_at' => '2026-12-19T10:00:00+00:00']], 201)
+        ->push(['item' => ['id' => 'pii_1', 'description' => 'Setup fee', 'amount_minor' => 5000, 'currency' => 'DKK',
+            'reason' => 'Agreed by phone', 'status' => 'pending', 'invoice' => null, 'created_at' => '2026-12-19T10:00:00+00:00']], 201)
         ->push(['status' => 'pending_approval', 'approval' => 'blapr_1'], 202);
 
-    $item = marketplaceHttp()->addInvoiceItem('org_m', 'org_m:reviews', 'Reviews import', 29900, 'app install', 'charge-1', 'app-reviews-import');
-    $held = marketplaceHttp()->addInvoiceItem('org_m', 'org_m:reviews', 'Reviews import', 29900, 'app install', 'charge-2');
+    $item = marketplaceHttp()->addInvoiceItem('org_m', 'Setup fee', 5000, 'Agreed by phone', 'charge-1');
+    $held = marketplaceHttp()->addInvoiceItem('org_m', 'Goodwill', -90000, 'Outage', 'charge-2', 'org_m:labels');
 
     expect($item->id)->toBe('pii_1')
-        ->and($item->amountMinor)->toBe(29900)
+        ->and($item->amountMinor)->toBe(5000)
+        ->and($item->reason)->toBe('Agreed by phone')
         ->and($item->isPendingApproval())->toBeFalse()
         ->and($held->isPendingApproval())->toBeTrue()
         ->and($held->approval)->toBe('blapr_1');
 
     Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
         && $request->hasHeader('Idempotency-Key', 'charge-1')
-        && $request->data() === ['reference' => 'org_m:reviews', 'description' => 'Reviews import', 'amount_minor' => 29900, 'reason' => 'app install', 'app_plan' => 'app-reviews-import']);
-    Http::assertSent(fn (Request $request): bool => $request->hasHeader('Idempotency-Key', 'charge-2') && ! array_key_exists('app_plan', $request->data()));
+        && $request->data() === ['description' => 'Setup fee', 'amount_minor' => 5000, 'reason' => 'Agreed by phone']);
+    Http::assertSent(fn (Request $request): bool => $request->hasHeader('Idempotency-Key', 'charge-2')
+        && $request->data() === ['description' => 'Goodwill', 'amount_minor' => -90000, 'reason' => 'Outage', 'reference' => 'org_m:labels']);
+});
+
+it('charges an app’s one-time plan with app_plan alone, the plan pricing it', function (): void {
+    Http::fake(['billing.test/api/v1/subscriptions/org_m/invoice-items' => Http::response(['item' => [
+        'id' => 'pii_2', 'description' => 'Shipping Labels · Setup', 'amount_minor' => 99500, 'currency' => 'DKK',
+        'reason' => 'Marketplace app labels', 'status' => 'pending', 'invoice' => null, 'created_at' => '2026-12-19T10:00:00+00:00',
+    ]], 201)]);
+
+    $item = marketplaceHttp()->chargeAppPlan('org_m', 'labels', 'setup', 'install-1');
+    marketplaceHttp()->chargeAppPlan('org_m', 'labels', 'setup', 'install-2', 'org_m:labels');
+
+    expect($item->description)->toBe('Shipping Labels · Setup')
+        ->and($item->amountMinor)->toBe(99500);
+
+    Http::assertSent(fn (Request $request): bool => $request->url() === 'https://billing.test/api/v1/subscriptions/org_m/invoice-items'
+        && $request->hasHeader('Idempotency-Key', 'install-1')
+        && $request->data() === ['app_plan' => 'labels/setup']);
+    Http::assertSent(fn (Request $request): bool => $request->hasHeader('Idempotency-Key', 'install-2')
+        && $request->data() === ['app_plan' => 'labels/setup', 'reference' => 'org_m:labels']);
+});
+
+it('reads Billing’s code off a refusal', function (): void {
+    Http::fake([
+        'billing.test/api/v1/subscriptions' => Http::response(['error' => 'app_reference_required', 'message' => 'Subscribe to an app plan with the reference {organization}:labels.'], 422),
+        'billing.test/api/v1/subscriptions/org_m/cancel' => Http::response(['error' => 'app_cancels_at_period_end', 'message' => 'A marketplace app subscription is cancelled at the end of its period.'], 422),
+        'billing.test/api/v1/subscriptions/org_m/invoice-items' => Http::response(['error' => 'app_plan_unavailable', 'message' => 'No one-time plan of that app is on sale under this product.'], 422),
+        'billing.test/api/v1/marketplace/apps/labels' => Http::response(['error' => 'Plan pro: a recurring plan needs prices.'], 422),
+    ]);
+    $refusal = static function (callable $call): BillingRefused {
+        try {
+            $call();
+        } catch (BillingRefused $refused) {
+            return $refused;
+        }
+
+        throw new RuntimeException('Billing did not refuse.');
+    };
+
+    expect($refusal(fn () => marketplaceHttp()->subscribe('org_m', 'app-labels-pro', reference: 'org_m'))->errorCode())->toBe('app_reference_required')
+        ->and($refusal(fn () => marketplaceHttp()->cancel('org_m', false, reference: 'org_m:labels'))->errorCode())->toBe('app_cancels_at_period_end')
+        ->and($refusal(fn () => marketplaceHttp()->chargeAppPlan('org_m', 'labels', 'pro', 'k'))->errorCode())->toBe('app_plan_unavailable')
+        ->and($refusal(fn () => marketplaceHttp()->chargeAppPlan('org_m', 'labels', 'pro', 'k'))->status)->toBe(422)
+        // A sentence is not a code.
+        ->and($refusal(fn () => marketplaceHttp()->putMarketplaceApp('labels', reviewsApp()))->errorCode())->toBeNull();
 });
 
 it('says which contract a transport of its own is missing', function (): void {
@@ -236,7 +302,8 @@ it('says which contract a transport of its own is missing', function (): void {
     expect(fn () => $billing->putMarketplaceApp('reviews', reviewsApp()))->toThrow(UnsupportedOperation::class, 'putMarketplaceApp() needs a transport that implements')
         ->and(fn () => $billing->payee('org_dev'))->toThrow(UnsupportedOperation::class)
         ->and(fn () => $billing->cancel('org_m', reference: 'org_m:reviews'))->toThrow(UnsupportedOperation::class, 'cancel() needs a transport that implements Cbox\Billing\Client\Contracts\ReferencedSubscriptionTransport')
-        ->and(fn () => $billing->addInvoiceItem('org_m', 'org_m:reviews', 'x', 1, 'y', 'k'))->toThrow(UnsupportedOperation::class);
+        ->and(fn () => $billing->addInvoiceItem('org_m', 'x', 1, 'y', 'k'))->toThrow(UnsupportedOperation::class)
+        ->and(fn () => $billing->chargeAppPlan('org_m', 'labels', 'setup', 'k'))->toThrow(UnsupportedOperation::class, 'chargeAppPlan() needs a transport that implements Cbox\Billing\Client\Contracts\MarketplaceTransport');
 });
 
 // --- The fake -----------------------------------------------------------------------------
@@ -273,7 +340,11 @@ it('charges an installation on its own subscription in the fake, leaving the org
     $billing = new BillingManagement($fake);
     $app = $billing->putMarketplaceApp('reviews', reviewsApp());
 
-    expect($app->plan('pro')?->billingPlan)->toBe('app-reviews-pro')
+    expect($app->created)->toBeTrue()
+        ->and($app->plan('pro')?->billingPlan)->toBe('app-reviews-pro')
+        ->and($app->plan('metered')?->cap?->toArray())->toBe(['units' => 1000])
+        ->and($app->plan('metered')?->meterKey)->toBe('app.reviews.sent')
+        ->and($app->plan('metered')?->name)->toBe('Reviews · Pay per review')
         ->and($billing->marketplaceApp('reviews')->plans)->toHaveCount(4);
 
     $billing->subscribe('org_m', 'app-reviews-pro', reference: 'org_m:reviews');
@@ -283,19 +354,72 @@ it('charges an installation on its own subscription in the fake, leaving the org
         ->and($billing->subscription('org_m')?->plan)->toBe('commerce-pro');
 
     $billing->ingestUsageEvents('org_m', [new UsageEvent('evt_1', 'reviews.sent', 2, new DateTimeImmutable, 'commerce')], 'org_m:reviews');
-    $item = $billing->addInvoiceItem('org_m', 'org_m:reviews', 'Reviews import', 29_900, 'app install', 'charge-1', 'app-reviews-import');
-    $again = $billing->addInvoiceItem('org_m', 'org_m:reviews', 'Reviews import', 29_900, 'app install', 'charge-1', 'app-reviews-import');
+    $item = $billing->chargeAppPlan('org_m', 'reviews', 'import', 'charge-1', 'org_m:reviews');
+    $again = $billing->chargeAppPlan('org_m', 'reviews', 'import', 'charge-1', 'org_m:reviews');
+    $plain = $billing->addInvoiceItem('org_m', 'Setup help', 5_000, 'Agreed by phone', 'charge-2');
     $canceled = $billing->cancel('org_m', reference: 'org_m:reviews');
 
     expect($fake->recordedUsageEvents('org_m', 'org_m:reviews'))->toHaveCount(1)
         ->and($fake->recordedUsageEvents('org_m'))->toBe([])
+        ->and($item->amountMinor)->toBe(29_900)
+        ->and($item->description)->toBe('Reviews · Import')
+        ->and($item->currency)->toBe('DKK')
         ->and($again->id)->toBe($item->id)
         ->and($fake->invoiceItems('org_m', 'org_m:reviews'))->toHaveCount(1)
-        ->and($fake->invoiceItems('org_m', 'org_m:reviews')[0]['app_plan'])->toBe('app-reviews-import')
+        ->and($fake->invoiceItems('org_m', 'org_m:reviews')[0]['app_plan'])->toBe('reviews/import')
+        ->and($fake->invoiceItems('org_m'))->toHaveCount(1)
+        ->and($plain->amountMinor)->toBe(5_000)
         ->and($canceled->renewsAt)->toBeNull()
-        ->and($billing->subscription('org_m')?->renewsAt)->not->toBeNull()
-        ->and(fn () => $billing->addInvoiceItem('org_m', 'org_m:reviews', 'x', 100, 'y', 'charge-2', 'app-unknown-plan'))->toThrow(BillingRefused::class)
-        ->and(fn () => $billing->addInvoiceItem('org_m', 'org_m:other', 'x', 100, 'y', 'charge-3'))->toThrow(BillingRefused::class);
+        ->and($billing->subscription('org_m')?->renewsAt)->not->toBeNull();
+});
+
+it('refuses in the fake what Billing refuses for an app, with its code', function (): void {
+    $fake = (new FakeManagementTransport)
+        ->withPlan(new Plan('commerce-pro', 'Commerce Pro', 19_900, 'DKK', 'month', []))
+        ->withSubscription('org_m', new Subscription('commerce-pro', 'active', new DateTimeImmutable('-1 day'), new DateTimeImmutable('+1 month')));
+    $billing = new BillingManagement($fake);
+    $billing->putMarketplaceApp('reviews', reviewsApp());
+    $code = static function (callable $call): ?string {
+        try {
+            $call();
+        } catch (BillingRefused $refused) {
+            return $refused->errorCode() ?? 'refused without a code';
+        }
+
+        return null;
+    };
+
+    expect($code(fn () => $billing->subscribe('org_n', 'app-reviews-pro')))->toBe('app_reference_required')
+        ->and($code(fn () => $billing->subscribe('org_n', 'app-reviews-pro', reference: 'org_n:other')))->toBe('app_reference_required')
+        ->and($code(fn () => $billing->subscribe('org_n', 'app-reviews-import', reference: 'org_n:reviews')))->toBe('app_plan_unavailable')
+        ->and($code(fn () => $billing->changePlan('org_m', 'app-reviews-pro')))->toBe('app_plan_unavailable')
+        ->and($code(fn () => $billing->chargeAppPlan('org_m', 'reviews', 'pro', 'k1')))->toBe('app_plan_unavailable')
+        ->and($code(fn () => $billing->chargeAppPlan('org_m', 'reviews', 'nope', 'k2')))->toBe('app_plan_unavailable');
+
+    $billing->subscribe('org_m', 'app-reviews-pro', reference: 'org_m:reviews');
+
+    expect($code(fn () => $billing->cancel('org_m', false, reference: 'org_m:reviews')))->toBe('app_cancels_at_period_end')
+        ->and($code(fn () => $billing->changePlan('org_m', 'commerce-pro', reference: 'org_m:reviews')))->toBe('app_plan_unavailable')
+        ->and($code(fn () => $billing->changePlan('org_m', 'app-reviews-metered', reference: 'org_m:reviews')))->toBeNull()
+        ->and($code(fn () => $billing->cancel('org_m', false)))->toBeNull()
+        ->and($code(fn () => $billing->chargeAppPlan('org_m', 'reviews', 'import', 'k3', 'org_m:other')))->toBe('refused without a code');
+});
+
+it('tells subscribers of a raised plan in the fake, and retires a plan left out', function (): void {
+    $billing = new BillingManagement(new FakeManagementTransport);
+    $billing->putMarketplaceApp('reviews', reviewsApp());
+    $billing->subscribe('org_m', 'app-reviews-pro', reference: 'org_m:reviews');
+    $raised = reviewsApp();
+    $raised['plans'] = [['key' => 'pro', 'model' => 'recurring', 'prices' => ['DKK' => 5900, 'EUR' => 800], 'interval' => 'month']];
+
+    $app = $billing->putMarketplaceApp('reviews', $raised);
+
+    expect($app->created)->toBeFalse()
+        ->and($app->plan('pro')?->version)->toBe(2)
+        ->and($app->priceChanges[0]->toArray())->toBe(['plan' => 'app-reviews-pro', 'version' => 2, 'moved_now' => 0, 'noticed' => 1, 'notice_days' => 30])
+        ->and($app->plan('import')?->active)->toBeFalse()
+        ->and(fn () => $billing->putMarketplaceApp('reviews', ['name' => 'Reviews', 'payee' => 'org_dev', 'plans' => [['key' => 'metered', 'model' => 'usage', 'meter' => 'sent', 'unit_price' => ['DKK' => 1]]]]))
+        ->toThrow(BillingRefused::class);
 });
 
 it('answers statements and their PDF in the fake', function (): void {

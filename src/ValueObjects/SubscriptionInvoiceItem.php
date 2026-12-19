@@ -10,9 +10,10 @@ use Throwable;
 
 /**
  * A one-off amount added to a subscription's next invoice
- * (`POST /v1/subscriptions/{org}/invoice-items`), such as a marketplace app's one-time charge. When Billing holds the item for an approval
- * it answers 202: `status` is `pending_approval`, `approval` names the request, and the item fields
- * are empty until it is approved.
+ * (`POST /v1/subscriptions/{org}/invoice-items`), such as a marketplace app's one-time charge.
+ * `status` is `pending` until an invoice bills it (`invoiced`, with the invoice's number) or it is
+ * removed. When Billing holds the item for an approval (a large credit) it answers 202: `status` is
+ * `pending_approval`, `approval` names the request, and the item fields are empty until approved.
  */
 readonly class SubscriptionInvoiceItem
 {
@@ -25,6 +26,7 @@ readonly class SubscriptionInvoiceItem
         public ?string $invoice = null,
         public ?string $approval = null,
         public ?DateTimeImmutable $createdAt = null,
+        public ?string $reason = null,
     ) {}
 
     public function isPendingApproval(): bool
@@ -67,6 +69,7 @@ readonly class SubscriptionInvoiceItem
             currency: is_string($raw['currency'] ?? null) ? $raw['currency'] : null,
             invoice: is_string($raw['invoice'] ?? null) ? $raw['invoice'] : null,
             createdAt: $created,
+            reason: is_string($raw['reason'] ?? null) ? $raw['reason'] : null,
         );
     }
 }

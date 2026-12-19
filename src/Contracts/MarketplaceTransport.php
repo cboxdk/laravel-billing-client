@@ -12,6 +12,7 @@ use Cbox\Billing\Client\ValueObjects\MarketplaceApp;
 use Cbox\Billing\Client\ValueObjects\MarketplacePayee;
 use Cbox\Billing\Client\ValueObjects\PayeeOnboardingLink;
 use Cbox\Billing\Client\ValueObjects\PayeeStatement;
+use Cbox\Billing\Client\ValueObjects\SubscriptionInvoiceItem;
 
 /**
  * The marketplace endpoints (scopes `marketplace:read` and `marketplace:write`): paid third-party
@@ -28,9 +29,11 @@ interface MarketplaceTransport
 {
     /**
      * Create or replace the app `$appKey` and its plans (`PUT /v1/marketplace/apps/{app_key}`).
-     * Amounts are minor units excluding VAT, per currency.
+     * Amounts are minor units excluding VAT, keyed by ISO currency in capitals. Billing answers 201
+     * for a new app and 200 otherwise, with `price_changes`. It needs an operator token bound to the
+     * product the app is sold under.
      *
-     * @param  array{name: string, payee: string, platform_fee_bp: int, tax_class: string, plans: list<array{key: string, model: string, prices: array<string, int>, interval?: string, trial_days?: int, meter?: string, unit_price?: array<string, int>, cap?: array<string, int>, base?: array<string, int>}>}  $app
+     * @param  array{name: string, payee: string, platform_fee_bp?: int, tax_class?: string, plans: list<array{key: string, name?: string, model: string, prices?: array<string, int>, interval?: string, trial_days?: int, meter?: string, unit_price?: array<string, int>, cap?: array{units: int}|array{amount: int, currency: string}, base?: array<string, int>}>}  $app
      *
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
      */
@@ -42,6 +45,15 @@ interface MarketplaceTransport
      * @throws TransportException a BillingRefused when billing says no (404 for an unknown app), a BillingUnavailable when it cannot answer
      */
     public function marketplaceApp(string $appKey): MarketplaceApp;
+
+    /**
+     * Charge `$org` a marketplace app's one-time plan (`POST /v1/subscriptions/{org}/invoice-items`
+     * with `app_plan: {app_key}/{plan_key}`): a line on the next invoice of its subscription for
+     * `$reference` (the organization's own with null), priced by the plan in the account's currency.
+     *
+     * @throws TransportException a BillingRefused when billing says no (422 `app_plan_unavailable` for a plan that is not one-time or not on sale, `plan_currency_unavailable`; 404 with no subscription to carry it; 403 for a token that is not an operator token), a BillingUnavailable when it cannot answer
+     */
+    public function chargeAppPlan(string $org, string $appKey, string $planKey, string $idempotencyKey, ?string $reference = null): SubscriptionInvoiceItem;
 
     /**
      * Create or update the payee for developer organization `$org` (`PUT /v1/marketplace/payees/{org}`).

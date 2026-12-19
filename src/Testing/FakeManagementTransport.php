@@ -32,6 +32,7 @@ use Cbox\Billing\Client\Enums\TaxStatus;
 use Cbox\Billing\Client\Exceptions\BillingRefused;
 use Cbox\Billing\Client\Exceptions\BillingUnavailable;
 use Cbox\Billing\Client\Http\HttpManagementTransport;
+use Cbox\Billing\Client\ValueObjects\AppPriceChange;
 use Cbox\Billing\Client\ValueObjects\BundleConsequence;
 use Cbox\Billing\Client\ValueObjects\CancelPreview;
 use Cbox\Billing\Client\ValueObjects\ChangePreview;
@@ -64,6 +65,7 @@ use Cbox\Billing\Client\ValueObjects\SubscriptionDiscount;
 use Cbox\Billing\Client\ValueObjects\SubscriptionInvoiceItem;
 use Cbox\Billing\Client\ValueObjects\SubscriptionPage;
 use Cbox\Billing\Client\ValueObjects\SubscriptionResult;
+use Cbox\Billing\Client\ValueObjects\UsageCap;
 use Cbox\Billing\Client\ValueObjects\UsageEvent;
 use Cbox\Billing\Client\ValueObjects\UsageEventReceipt;
 use Cbox\Billing\Client\ValueObjects\UsageSummary;
@@ -121,8 +123,12 @@ use Illuminate\Http\Client\Request;
  *    `reference` (a marketplace app installation `{organization}:{app key}`) acts on its own
  *    subscription, kept under `{org}#{reference}` as Billing meters it; the organization's other
  *    subscriptions are untouched. An `{org}` that already holds a `#` is taken as such a key.
- *  - Marketplace: {@see putMarketplaceApp()} keeps the app and names each plan
- *    `app-{app key}-{plan key}`; a payee starts `pending` with charges and payouts off until
+ *  - Marketplace: {@see putMarketplaceApp()} keeps the app (201 new, 200 after, with
+ *    `price_changes`), names each plan `app-{app key}-{plan key}` and refuses a plan spec Billing
+ *    refuses. An app plan subscribes only with the reference `{organization}:{app key}`
+ *    (`app_reference_required`), changes only within its app and is never one-time
+ *    (`app_plan_unavailable`), and cancels only at period end (`app_cancels_at_period_end`).
+ *    {@see chargeAppPlan()} prices a one-time plan in the account currency. A payee starts `pending` with charges and payouts off until
  *    {@see completePayeeOnboarding()}; an onboarding link points at a stand-in Stripe address; a
  *    statement is the one seeded with {@see withPayeeStatement()}, else an empty month; the PDF is a
  *    stand-in `%PDF-` document. Invoice items are listed by {@see invoiceItems()}.
@@ -277,6 +283,8 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
     private array $invoiceItemKeys = [];
 
     private int $invoiceItemSeq = 0;
+
+    private int $appPlanSeq = 0;
 
     /** @var array<string, list<BundleConsequence>> */
     private array $consequences = [];
@@ -714,9 +722,14 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
         return $this->wire()->ingestReferencedUsageEvents($org, $reference, $events);
     }
 
-    public function addInvoiceItem(string $org, string $reference, string $description, int $amountMinor, string $reason, string $idempotencyKey, ?string $appPlan = null): SubscriptionInvoiceItem
+    public function addInvoiceItem(string $org, string $description, int $amountMinor, string $reason, string $idempotencyKey, ?string $reference = null): SubscriptionInvoiceItem
     {
-        return $this->wire()->addInvoiceItem($org, $reference, $description, $amountMinor, $reason, $idempotencyKey, $appPlan);
+        return $this->wire()->addInvoiceItem($org, $description, $amountMinor, $reason, $idempotencyKey, $reference);
+    }
+
+    public function chargeAppPlan(string $org, string $appKey, string $planKey, string $idempotencyKey, ?string $reference = null): SubscriptionInvoiceItem
+    {
+        return $this->wire()->chargeAppPlan($org, $appKey, $planKey, $idempotencyKey, $reference);
     }
 
     public function putMarketplaceApp(string $appKey, array $app): MarketplaceApp
@@ -837,14 +850,47 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
     }
 
     /**
-     * `SubscriptionInvoiceController::store`: 404 without a serving subscription, 422 for a
-     * missing field or an `app_plan` no marketplace app has. The same Idempotency-Key answers the
-     * same item.
+     * `SubscriptionInvoiceController::store`: 404 without a serving subscription. A plain item needs
+     * `description`, `amount_minor` and `reason`. With `app_plan` (`{app_key}/{plan_key}`) the plan
+     * prices it and `description` and `amount_minor` are refused; a plan that is not one-time and on
+     * sale is a 422 `app_plan_unavailable`, one without a price in the account currency
+     * `plan_currency_unavailable`. The same Idempotency-Key answers the same item.
      *
      * @param  array<array-key, mixed>  $payload
      */
     private function storeInvoiceItem(string $subject, array $payload, ?string $reference): FakeResponse
     {
+        $appPlan = $this->string($payload, 'app_plan');
+        $billed = null;
+
+        if ($appPlan !== '') {
+            foreach (['description', 'amount_minor'] as $field) {
+                if (array_key_exists($field, $payload)) {
+                    return FakeResponse::validation($field, "The {$field} field is prohibited when app plan is present.");
+                }
+            }
+
+            [$appKey, $planKey] = array_pad(explode('/', $appPlan, 2), 2, '');
+            $billed = $this->marketplaceApps[$appKey] ?? null;
+            $billed = $billed?->plan($planKey);
+
+            if ($billed === null || $billed->key !== $planKey || $billed->model !== 'one_time' || ! $billed->active) {
+                return FakeResponse::json(['error' => 'app_plan_unavailable', 'message' => 'No one-time plan of that app is on sale under this product.'], 422);
+            }
+        } else {
+            foreach (['description', 'reason'] as $field) {
+                if ($this->string($payload, $field) === '') {
+                    return FakeResponse::validation($field, "The {$field} field is required when app plan is not present.");
+                }
+            }
+
+            $amount = $payload['amount_minor'] ?? null;
+
+            if (! is_int($amount) || $amount === 0) {
+                return FakeResponse::validation('amount_minor', 'The amount minor field must be a non-zero integer.');
+            }
+        }
+
         if (! isset($this->subscriptions[$subject])) {
             return FakeResponse::error(404, 'This organization has no active subscription.');
         }
@@ -853,31 +899,19 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
             return FakeResponse::json(['item' => $this->invoiceItemKeys[$this->idempotencyKey]], 201);
         }
 
-        $amount = $payload['amount_minor'] ?? null;
+        $org = explode('#', $subject, 2)[0];
+        $currency = $this->accountCurrency($org, $subject);
 
-        foreach (['description', 'reason'] as $field) {
-            if ($this->string($payload, $field) === '') {
-                return FakeResponse::validation($field, "The {$field} field is required.");
-            }
+        if ($billed !== null && ! isset($billed->prices[$currency])) {
+            return FakeResponse::json(['error' => 'plan_currency_unavailable', 'message' => 'This app plan is not sold in the account currency.', 'currency' => $currency], 422);
         }
 
-        if (! is_int($amount) || $amount === 0) {
-            return FakeResponse::validation('amount_minor', 'The amount minor field must be a non-zero integer.');
-        }
-
-        $appPlan = $this->string($payload, 'app_plan');
-
-        if ($appPlan !== '' && ! $this->knownAppPlan($appPlan)) {
-            return FakeResponse::validation('app_plan', 'The selected app plan is invalid.');
-        }
-
-        $plan = $this->plans[$this->subscriptions[$subject]->plan] ?? null;
         $item = [
             'id' => FakePublicId::make('pii', ++$this->invoiceItemSeq),
-            'description' => $this->string($payload, 'description'),
-            'amount_minor' => $amount,
-            'currency' => $plan->currency ?? 'DKK',
-            'reason' => $this->string($payload, 'reason'),
+            'description' => $billed !== null ? (string) $billed->name : $this->string($payload, 'description'),
+            'amount_minor' => $billed !== null ? $billed->prices[$currency] : $payload['amount_minor'],
+            'currency' => $currency,
+            'reason' => $this->string($payload, 'reason') !== '' ? $this->string($payload, 'reason') : 'Marketplace app '.explode('/', $appPlan)[0],
             'status' => 'pending',
             'invoice' => null,
             'created_at' => (new DateTimeImmutable)->format(DATE_ATOM),
@@ -891,17 +925,62 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
         return FakeResponse::json(['item' => $item], 201);
     }
 
-    private function knownAppPlan(string $billingPlan): bool
+    /** The account currency: the provisioned organization's, else its subscription plan's, else DKK. */
+    private function accountCurrency(string $org, string $subject): string
+    {
+        $provisioned = $this->organizations[$org]['billing_currency'] ?? null;
+
+        if (is_string($provisioned) && $provisioned !== '') {
+            return strtoupper($provisioned);
+        }
+
+        $plan = $this->plans[$this->subscriptions[$subject]->plan ?? ''] ?? null;
+
+        return $plan !== null ? strtoupper($plan->currency) : 'DKK';
+    }
+
+    /**
+     * The marketplace app and its plan behind Billing plan key `$billingPlan`, or null for a plan
+     * that is not an app's.
+     *
+     * @return array{0: MarketplaceApp, 1: MarketplaceAppPlan}|null
+     */
+    private function appPlanOf(string $billingPlan): ?array
     {
         foreach ($this->marketplaceApps as $app) {
             foreach ($app->plans as $plan) {
                 if ($plan->billingPlan === $billingPlan) {
-                    return true;
+                    return [$app, $plan];
                 }
             }
         }
 
-        return false;
+        return null;
+    }
+
+    /**
+     * `SubscriptionController::refuseAppSubscribe`: a one-time or retired app plan is
+     * `app_plan_unavailable`; an app plan needs the reference `{organization}:{app key}`.
+     */
+    private function refuseAppSubscribe(string $billingPlan, ?string $reference): ?FakeResponse
+    {
+        [$app, $plan] = $this->appPlanOf($billingPlan) ?? [null, null];
+
+        if ($app === null) {
+            return null;
+        }
+
+        if ($plan->model === 'one_time' || ! $plan->active) {
+            return FakeResponse::json(['error' => 'app_plan_unavailable', 'message' => $plan->model === 'one_time'
+                ? 'A one-time app plan is charged with POST /subscriptions/{org}/invoice-items and app_plan, not subscribed to.'
+                : 'This app plan is no longer sold.'], 422);
+        }
+
+        if ($reference === null || preg_match('/^[^:]+:'.preg_quote($app->key, '/').'$/', $reference) !== 1) {
+            return FakeResponse::json(['error' => 'app_reference_required', 'message' => sprintf('Subscribe to an app plan with the reference {organization}:%s.', $app->key)], 422);
+        }
+
+        return null;
     }
 
     /**
@@ -933,16 +1012,22 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
         };
     }
 
-    /** @param  array<array-key, mixed>  $payload */
+    /**
+     * `MarketplaceAppController::update` and `AppCatalog::put`: 201 for a new app, 200 otherwise,
+     * with `price_changes`. A plan left out stops being sold. A plan whose terms changed gets a new
+     * version, and its subscribers move now (same or lower price) or get 30 days' notice (higher).
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
     private function storeMarketplaceApp(string $key, array $payload): FakeResponse
     {
-        foreach (['name', 'payee', 'tax_class'] as $field) {
+        foreach (['name', 'payee'] as $field) {
             if ($this->string($payload, $field) === '') {
                 return FakeResponse::validation($field, "The {$field} field is required.");
             }
         }
 
-        $fee = $payload['platform_fee_bp'] ?? null;
+        $fee = $payload['platform_fee_bp'] ?? 2000;
 
         if (! is_int($fee) || $fee < 0 || $fee > 10_000) {
             return FakeResponse::validation('platform_fee_bp', 'The platform fee bp field must be between 0 and 10000.');
@@ -954,47 +1039,151 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
             return FakeResponse::validation('plans', 'The plans field is required.');
         }
 
+        $existing = $this->marketplaceApps[$key] ?? null;
+        $name = $this->string($payload, 'name');
         $plans = [];
+        $changes = [];
+        $seen = [];
 
-        foreach ($rawPlans as $index => $plan) {
-            $model = is_array($plan) ? ($plan['model'] ?? null) : null;
+        foreach ($rawPlans as $index => $spec) {
+            $model = is_array($spec) ? ($spec['model'] ?? null) : null;
+            $planKey = is_array($spec) ? $this->string($spec, 'key') : '';
 
-            if (! is_array($plan) || $this->string($plan, 'key') === '' || ! in_array($model, ['free', 'recurring', 'usage', 'one_time'], true)) {
+            if (! is_array($spec) || preg_match('/\A[a-z0-9][a-z0-9-]{0,39}\z/', $planKey) !== 1 || ! in_array($model, ['free', 'recurring', 'usage', 'one_time'], true)) {
                 return FakeResponse::validation("plans.{$index}", 'Each plan needs a key and a model of free, recurring, usage or one_time.');
             }
 
-            if ($model === 'recurring' && ! in_array($plan['interval'] ?? null, ['month', 'year'], true)) {
-                return FakeResponse::validation("plans.{$index}.interval", 'A recurring plan needs an interval of month or year.');
+            if (isset($seen[$planKey])) {
+                return FakeResponse::error(422, 'Each plan of an app needs a key of its own.');
             }
 
-            if ($model === 'usage' && $this->string($plan, 'meter') === '') {
-                return FakeResponse::validation("plans.{$index}.meter", 'A usage plan needs a meter.');
+            $seen[$planKey] = true;
+            $refusal = $this->refuseAppPlanSpec($planKey, $model, $spec);
+
+            if ($refusal !== null) {
+                return FakeResponse::error(422, $refusal);
             }
 
-            $trial = $plan['trial_days'] ?? null;
-            $plans[] = new MarketplaceAppPlan(
-                key: $this->string($plan, 'key'),
-                billingPlan: 'app-'.$key.'-'.$this->string($plan, 'key'),
+            $prices = MarketplaceApp::money($spec['prices'] ?? null) ?? [];
+            $base = $model === 'usage' ? (MarketplaceApp::money($spec['base'] ?? null) ?? []) : null;
+            $meter = $model === 'usage' ? $this->string($spec, 'meter') : null;
+            $held = $existing?->plan($planKey);
+            $billingPlan = 'app-'.$key.'-'.$planKey;
+            $plan = new MarketplaceAppPlan(
+                key: $planKey,
+                billingPlan: $billingPlan,
                 model: $model,
-                prices: MarketplaceApp::money($plan['prices'] ?? null) ?? [],
-                interval: is_string($plan['interval'] ?? null) ? $plan['interval'] : null,
-                trialDays: is_int($trial) ? $trial : null,
-                meter: $this->string($plan, 'meter') !== '' ? $this->string($plan, 'meter') : null,
-                unitPrice: MarketplaceApp::money($plan['unit_price'] ?? null),
-                cap: MarketplaceApp::money($plan['cap'] ?? null),
-                base: MarketplaceApp::money($plan['base'] ?? null),
+                prices: $model === 'usage' ? [] : $prices,
+                interval: $model === 'recurring' && is_string($spec['interval'] ?? null) ? $spec['interval'] : null,
+                trialDays: is_int($spec['trial_days'] ?? null) ? $spec['trial_days'] : null,
+                meter: $meter,
+                unitPrice: $model === 'usage' ? MarketplaceApp::money($spec['unit_price'] ?? null) : null,
+                cap: $model === 'usage' ? UsageCap::from($spec['cap'] ?? null) : null,
+                base: $base,
+                id: $held->id ?? FakePublicId::make('mapl', ++$this->appPlanSeq),
+                planId: $held->planId ?? FakePublicId::make('pln', $this->appPlanSeq),
+                name: $name.' · '.($this->string($spec, 'name') !== '' ? $this->string($spec, 'name') : ucfirst(str_replace('-', ' ', $planKey))),
+                active: true,
+                version: $held->version ?? 1,
+                meterKey: $meter !== null ? 'app.'.$key.'.'.$meter : null,
             );
+
+            if ($held !== null && self::terms($held) !== self::terms($plan)) {
+                $plan = new MarketplaceAppPlan($plan->key, $plan->billingPlan, $plan->model, $plan->prices, $plan->interval, $plan->trialDays, $plan->meter, $plan->unitPrice, $plan->cap, $plan->base, $plan->id, $plan->planId, $plan->name, true, (int) $held->version + 1, $plan->meterKey);
+                $change = $this->moveSubscribers($held, $plan);
+
+                if ($change !== null) {
+                    $changes[] = $change;
+                }
+            }
+
+            $plans[] = $plan;
         }
 
-        $this->marketplaceApps[$key] = new MarketplaceApp($key, $this->string($payload, 'name'), $this->string($payload, 'payee'), $fee, $this->string($payload, 'tax_class'), $plans);
+        // Left out: no longer sold. Whoever holds it keeps it.
+        foreach ($existing->plans ?? [] as $held) {
+            if (! isset($seen[$held->key])) {
+                $plans[] = new MarketplaceAppPlan($held->key, $held->billingPlan, $held->model, $held->prices, $held->interval, $held->trialDays, $held->meter, $held->unitPrice, $held->cap, $held->base, $held->id, $held->planId, $held->name, false, $held->version, $held->meterKey);
+            }
+        }
+
+        $taxClass = $this->string($payload, 'tax_class');
+        $this->marketplaceApps[$key] = new MarketplaceApp(
+            $key, $name, $this->string($payload, 'payee'), $fee, $taxClass !== '' ? $taxClass : 'digital_service', $plans,
+            $existing->id ?? FakePublicId::make('mapp', count($this->marketplaceApps) + 1), 'commerce',
+        );
 
         // Billing's own plans, so an installation subscribes to `app-{key}-{plan}` like any plan.
         foreach ($plans as $plan) {
-            $currency = isset($plan->prices['DKK']) ? 'DKK' : (array_key_first($plan->prices) ?? 'DKK');
-            $this->plans[$plan->billingPlan] = new Plan($plan->billingPlan, $this->string($payload, 'name').' '.$plan->key, $plan->prices[$currency] ?? 0, $currency, $plan->interval ?? 'month', []);
+            $amounts = $plan->model === 'usage' ? ($plan->base ?? []) : $plan->prices;
+            $currency = isset($amounts['DKK']) ? 'DKK' : (array_key_first($amounts) ?? 'DKK');
+            $this->plans[$plan->billingPlan] = new Plan($plan->billingPlan, (string) $plan->name, $amounts[$currency] ?? 0, $currency, $plan->interval ?? 'month', []);
         }
 
-        return FakeResponse::json($this->marketplaceApps[$key]->toArray());
+        return FakeResponse::json(
+            $this->marketplaceApps[$key]->toArray() + ['price_changes' => array_map(static fn (AppPriceChange $change): array => $change->toArray(), $changes)],
+            $existing === null ? 201 : 200,
+        );
+    }
+
+    /**
+     * `AppCatalog::check`: what each model needs. The reason, as Billing words it, or null.
+     *
+     * @param  array<array-key, mixed>  $spec
+     */
+    private function refuseAppPlanSpec(string $key, string $model, array $spec): ?string
+    {
+        foreach (['prices', 'unit_price', 'base'] as $field) {
+            foreach (array_keys(is_array($spec[$field] ?? null) ? $spec[$field] : []) as $currency) {
+                if (preg_match('/\A[A-Z]{3}\z/', (string) $currency) !== 1) {
+                    return sprintf('Plan %s: %s are keyed by ISO currency in capitals (DKK, EUR), not "%s".', $key, $field, $currency);
+                }
+            }
+        }
+
+        $prices = is_array($spec['prices'] ?? null) ? $spec['prices'] : [];
+        $priced = in_array($model, ['recurring', 'one_time'], true);
+
+        return match (true) {
+            $priced && $prices === [] => sprintf('Plan %s: a %s plan needs prices.', $key, $model),
+            $model === 'one_time' && min($prices) <= 0 => sprintf('Plan %s: a one-time plan charges more than nothing.', $key),
+            ! $priced && $prices !== [] => sprintf('Plan %s: a %s plan has no prices; a usage plan has a base and a unit price.', $key, $model),
+            $model === 'recurring' && ! in_array($spec['interval'] ?? null, ['month', 'year'], true) => sprintf('Plan %s: a recurring plan needs an interval of month or year.', $key),
+            $model !== 'recurring' && ($spec['interval'] ?? null) !== null => sprintf('Plan %s: only a recurring plan has an interval; a usage plan bills monthly.', $key),
+            ! in_array($model, ['recurring', 'usage'], true) && ($spec['trial_days'] ?? null) !== null => sprintf('Plan %s: only a recurring or usage plan has a trial.', $key),
+            $model !== 'usage' && array_filter([$spec['meter'] ?? null, $spec['unit_price'] ?? null, $spec['cap'] ?? null, $spec['base'] ?? null], static fn (mixed $v): bool => $v !== null) !== [] => sprintf('Plan %s: only a usage plan has a meter, unit price, cap or base.', $key),
+            $model === 'usage' && ($this->string($spec, 'meter') === '' || ! is_array($spec['unit_price'] ?? null) || $spec['unit_price'] === []) => sprintf('Plan %s: a usage plan needs the meter it is billed by and its unit price.', $key),
+            $model === 'usage' && UsageCap::from($spec['cap'] ?? null) === null => sprintf('Plan %s: a usage plan needs a cap the merchant accepts, {units} or {amount, currency}.', $key),
+            default => null,
+        };
+    }
+
+    /**
+     * What a plan's subscribers pay for, to tell whether an update changed it.
+     *
+     * @return list<mixed>
+     */
+    private static function terms(MarketplaceAppPlan $plan): array
+    {
+        return [$plan->prices, $plan->interval, $plan->trialDays, $plan->unitPrice, $plan->cap?->toArray(), $plan->base];
+    }
+
+    /**
+     * `AppCatalog::moveSubscribers`, simplified: a plan's serving subscribers move now when its
+     * price did not go up, and get 30 days' notice when it did. Null when it has none.
+     */
+    private function moveSubscribers(MarketplaceAppPlan $from, MarketplaceAppPlan $to): ?AppPriceChange
+    {
+        $holders = count(array_filter($this->subscriptions, static fn (Subscription $subscription): bool => $subscription->plan === $to->billingPlan));
+
+        if ($holders === 0) {
+            return null;
+        }
+
+        $amount = static fn (MarketplaceAppPlan $plan): int => max([0, ...array_values($plan->prices), ...array_values($plan->base ?? []), ...array_values($plan->unitPrice ?? [])]);
+        $raised = $amount($to) > $amount($from);
+
+        return new AppPriceChange($to->billingPlan, (int) $to->version, $raised ? 0 : $holders, $raised ? $holders : 0, 30);
     }
 
     /** @param  array<array-key, mixed>  $payload */
@@ -1273,6 +1462,10 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
             return FakeResponse::error(404, 'Unknown plan.');
         }
 
+        if ($refused = $this->refuseAppSubscribe($key, self::referenceIn($payload))) {
+            return $refused;
+        }
+
         $now = new DateTimeImmutable;
         $end = $now->modify('+1 month');
         // A billing anchor date, as the server takes it: after today and less than a month away
@@ -1363,6 +1556,22 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
             return FakeResponse::error(404, 'Unknown plan.');
         }
 
+        // `SubscriptionController::refuseAppChange`: into or out of an app plan only within one app.
+        $from = $this->appPlanOf($current->plan);
+        $into = $this->appPlanOf($target->key);
+
+        if ($from !== null || $into !== null) {
+            if ($from === null || $into === null || $from[0]->key !== $into[0]->key) {
+                return FakeResponse::json(['error' => 'app_plan_unavailable', 'message' => 'An app subscription changes only to another plan of the same app.'], 422);
+            }
+
+            $parts = explode('#', $org, 2);
+
+            if ($refused = $this->refuseAppSubscribe($target->key, $parts[1] ?? null)) {
+                return $refused;
+            }
+        }
+
         // The preview is priced against the plan being LEFT, so build it before switching.
         $preview = $this->presentPreview($org, $target);
 
@@ -1405,6 +1614,13 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
         $atPeriodEnd = is_string($mode)
             ? $mode !== 'immediate'
             : filter_var($payload['at_period_end'] ?? true, FILTER_VALIDATE_BOOL);
+
+        if (! $atPeriodEnd && $this->appPlanOf($current->plan) !== null) {
+            return FakeResponse::json([
+                'error' => 'app_cancels_at_period_end',
+                'message' => 'A marketplace app subscription is cancelled at the end of its period. Refund a charge separately if one is owed.',
+            ], 422);
+        }
 
         $now = new DateTimeImmutable;
         $updated = new Subscription(
