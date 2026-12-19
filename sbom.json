@@ -1,7 +1,7 @@
 {
     "bomFormat": "CycloneDX",
     "specVersion": "1.5",
-    "serialNumber": "urn:uuid:b6da581c-2a9d-4e08-b206-c483492fc704",
+    "serialNumber": "urn:uuid:52c94394-9df3-4185-9d17-f0028c658e66",
     "version": 1,
     "metadata": {
         "tools": [
@@ -165,11 +165,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/guzzlehttp/guzzle@8.6.1",
+            "bom-ref": "pkg:composer/guzzlehttp/guzzle@8.8.1",
             "group": "guzzlehttp",
             "name": "guzzle",
-            "version": "8.6.1",
-            "purl": "pkg:composer/guzzlehttp/guzzle@8.6.1",
+            "version": "8.8.1",
+            "purl": "pkg:composer/guzzlehttp/guzzle@8.8.1",
             "description": "Guzzle is a PHP HTTP client library",
             "licenses": [
                 {
@@ -197,11 +197,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/guzzlehttp/psr7@3.6.0",
+            "bom-ref": "pkg:composer/guzzlehttp/psr7@3.7.0",
             "group": "guzzlehttp",
             "name": "psr7",
-            "version": "3.6.0",
-            "purl": "pkg:composer/guzzlehttp/psr7@3.6.0",
+            "version": "3.7.0",
+            "purl": "pkg:composer/guzzlehttp/psr7@3.7.0",
             "description": "PSR-7 message implementation that also provides common utility methods",
             "licenses": [
                 {
@@ -229,11 +229,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/laravel/framework@v13.45.0",
+            "bom-ref": "pkg:composer/laravel/framework@v13.48.0",
             "group": "laravel",
             "name": "framework",
-            "version": "v13.45.0",
-            "purl": "pkg:composer/laravel/framework@v13.45.0",
+            "version": "v13.48.0",
+            "purl": "pkg:composer/laravel/framework@v13.48.0",
             "description": "The Laravel Framework.",
             "licenses": [
                 {
@@ -245,11 +245,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/laravel/prompts@v0.3.28",
+            "bom-ref": "pkg:composer/laravel/prompts@v0.3.29",
             "group": "laravel",
             "name": "prompts",
-            "version": "v0.3.28",
-            "purl": "pkg:composer/laravel/prompts@v0.3.28",
+            "version": "v0.3.29",
+            "purl": "pkg:composer/laravel/prompts@v0.3.29",
             "description": "Add beautiful and user-friendly forms to your command-line applications.",
             "licenses": [
                 {
@@ -277,11 +277,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/league/commonmark@2.10.11",
+            "bom-ref": "pkg:composer/league/commonmark@2.10.15",
             "group": "league",
             "name": "commonmark",
-            "version": "2.10.11",
-            "purl": "pkg:composer/league/commonmark@2.10.11",
+            "version": "2.10.15",
+            "purl": "pkg:composer/league/commonmark@2.10.15",
             "description": "Highly-extensible PHP Markdown parser which fully supports the CommonMark spec and GitHub-Flavored Markdown (GFM)",
             "licenses": [
                 {
@@ -389,11 +389,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/monolog/monolog@3.13.0",
+            "bom-ref": "pkg:composer/monolog/monolog@3.14.0",
             "group": "monolog",
             "name": "monolog",
-            "version": "3.13.0",
-            "purl": "pkg:composer/monolog/monolog@3.13.0",
+            "version": "3.14.0",
+            "purl": "pkg:composer/monolog/monolog@3.14.0",
             "description": "Sends your logs to files, sockets, inboxes, databases and various web services",
             "licenses": [
                 {
@@ -405,11 +405,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/nesbot/carbon@3.15.1",
+            "bom-ref": "pkg:composer/nesbot/carbon@3.16.0",
             "group": "nesbot",
             "name": "carbon",
-            "version": "3.15.1",
-            "purl": "pkg:composer/nesbot/carbon@3.15.1",
+            "version": "3.16.0",
+            "purl": "pkg:composer/nesbot/carbon@3.16.0",
             "description": "An API extension for DateTime that supports 281 different languages.",
             "licenses": [
                 {
@@ -657,11 +657,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/console@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/console@v8.2.2",
             "group": "symfony",
             "name": "console",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/console@v8.2.0",
+            "version": "v8.2.2",
+            "purl": "pkg:composer/symfony/console@v8.2.2",
             "description": "Eases the creation of beautiful and testable command line interfaces",
             "licenses": [
                 {
@@ -673,11 +673,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/css-selector@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/css-selector@v8.2.1",
             "group": "symfony",
             "name": "css-selector",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/css-selector@v8.2.0",
+            "version": "v8.2.1",
+            "purl": "pkg:composer/symfony/css-selector@v8.2.1",
             "description": "Converts CSS selectors to XPath expressions",
             "licenses": [
                 {
@@ -705,11 +705,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/error-handler@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/error-handler@v8.2.2",
             "group": "symfony",
             "name": "error-handler",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/error-handler@v8.2.0",
+            "version": "v8.2.2",
+            "purl": "pkg:composer/symfony/error-handler@v8.2.2",
             "description": "Provides tools to manage errors and ease debugging PHP code",
             "licenses": [
                 {
@@ -721,11 +721,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/event-dispatcher@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/event-dispatcher@v8.2.1",
             "group": "symfony",
             "name": "event-dispatcher",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/event-dispatcher@v8.2.0",
+            "version": "v8.2.1",
+            "purl": "pkg:composer/symfony/event-dispatcher@v8.2.1",
             "description": "Provides tools that allow your application components to communicate with each other by dispatching events and listening to them",
             "licenses": [
                 {
@@ -753,11 +753,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/finder@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/finder@v8.2.2",
             "group": "symfony",
             "name": "finder",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/finder@v8.2.0",
+            "version": "v8.2.2",
+            "purl": "pkg:composer/symfony/finder@v8.2.2",
             "description": "Finds files and directories via an intuitive fluent interface",
             "licenses": [
                 {
@@ -769,11 +769,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/http-foundation@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/http-foundation@v8.2.2",
             "group": "symfony",
             "name": "http-foundation",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/http-foundation@v8.2.0",
+            "version": "v8.2.2",
+            "purl": "pkg:composer/symfony/http-foundation@v8.2.2",
             "description": "Defines an object-oriented layer for the HTTP specification",
             "licenses": [
                 {
@@ -785,11 +785,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/http-kernel@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/http-kernel@v8.2.2",
             "group": "symfony",
             "name": "http-kernel",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/http-kernel@v8.2.0",
+            "version": "v8.2.2",
+            "purl": "pkg:composer/symfony/http-kernel@v8.2.2",
             "description": "Provides a structured process for converting a Request into a Response",
             "licenses": [
                 {
@@ -801,11 +801,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/mailer@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/mailer@v8.2.2",
             "group": "symfony",
             "name": "mailer",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/mailer@v8.2.0",
+            "version": "v8.2.2",
+            "purl": "pkg:composer/symfony/mailer@v8.2.2",
             "description": "Helps sending emails",
             "licenses": [
                 {
@@ -817,11 +817,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/mime@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/mime@v8.2.2",
             "group": "symfony",
             "name": "mime",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/mime@v8.2.0",
+            "version": "v8.2.2",
+            "purl": "pkg:composer/symfony/mime@v8.2.2",
             "description": "Allows manipulating MIME messages",
             "licenses": [
                 {
@@ -849,11 +849,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/polyfill-deepclone@v1.43.2",
+            "bom-ref": "pkg:composer/symfony/polyfill-deepclone@v1.44.1",
             "group": "symfony",
             "name": "polyfill-deepclone",
-            "version": "v1.43.2",
-            "purl": "pkg:composer/symfony/polyfill-deepclone@v1.43.2",
+            "version": "v1.44.1",
+            "purl": "pkg:composer/symfony/polyfill-deepclone@v1.44.1",
             "description": "Symfony polyfill for the deepclone extension",
             "licenses": [
                 {
@@ -865,11 +865,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/polyfill-intl-grapheme@v1.43.3",
+            "bom-ref": "pkg:composer/symfony/polyfill-intl-grapheme@v1.44.1",
             "group": "symfony",
             "name": "polyfill-intl-grapheme",
-            "version": "v1.43.3",
-            "purl": "pkg:composer/symfony/polyfill-intl-grapheme@v1.43.3",
+            "version": "v1.44.1",
+            "purl": "pkg:composer/symfony/polyfill-intl-grapheme@v1.44.1",
             "description": "Symfony polyfill for intl's grapheme_* functions",
             "licenses": [
                 {
@@ -913,11 +913,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/polyfill-mbstring@v1.43.3",
+            "bom-ref": "pkg:composer/symfony/polyfill-mbstring@v1.44.1",
             "group": "symfony",
             "name": "polyfill-mbstring",
-            "version": "v1.43.3",
-            "purl": "pkg:composer/symfony/polyfill-mbstring@v1.43.3",
+            "version": "v1.44.1",
+            "purl": "pkg:composer/symfony/polyfill-mbstring@v1.44.1",
             "description": "Symfony polyfill for the Mbstring extension",
             "licenses": [
                 {
@@ -993,11 +993,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/polyfill-php86@v1.43.0",
+            "bom-ref": "pkg:composer/symfony/polyfill-php86@v1.44.1",
             "group": "symfony",
             "name": "polyfill-php86",
-            "version": "v1.43.0",
-            "purl": "pkg:composer/symfony/polyfill-php86@v1.43.0",
+            "version": "v1.44.1",
+            "purl": "pkg:composer/symfony/polyfill-php86@v1.44.1",
             "description": "Symfony polyfill backporting some PHP 8.6+ features to lower PHP versions",
             "licenses": [
                 {
@@ -1025,11 +1025,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/process@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/process@v8.2.2",
             "group": "symfony",
             "name": "process",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/process@v8.2.0",
+            "version": "v8.2.2",
+            "purl": "pkg:composer/symfony/process@v8.2.2",
             "description": "Executes commands in sub-processes",
             "licenses": [
                 {
@@ -1041,11 +1041,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/routing@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/routing@v8.2.2",
             "group": "symfony",
             "name": "routing",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/routing@v8.2.0",
+            "version": "v8.2.2",
+            "purl": "pkg:composer/symfony/routing@v8.2.2",
             "description": "Maps an HTTP request to a set of configuration variables",
             "licenses": [
                 {
@@ -1073,11 +1073,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/string@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/string@v8.2.2",
             "group": "symfony",
             "name": "string",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/string@v8.2.0",
+            "version": "v8.2.2",
+            "purl": "pkg:composer/symfony/string@v8.2.2",
             "description": "Provides an object-oriented API to strings and deals with bytes, UTF-8 code points and grapheme clusters in a unified way",
             "licenses": [
                 {
@@ -1089,11 +1089,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/translation@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/translation@v8.2.2",
             "group": "symfony",
             "name": "translation",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/translation@v8.2.0",
+            "version": "v8.2.2",
+            "purl": "pkg:composer/symfony/translation@v8.2.2",
             "description": "Provides tools to internationalize your application",
             "licenses": [
                 {
@@ -1121,11 +1121,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/uid@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/uid@v8.2.1",
             "group": "symfony",
             "name": "uid",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/uid@v8.2.0",
+            "version": "v8.2.1",
+            "purl": "pkg:composer/symfony/uid@v8.2.1",
             "description": "Provides an object-oriented API to generate and represent UIDs",
             "licenses": [
                 {
@@ -1137,11 +1137,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/symfony/var-dumper@v8.2.0",
+            "bom-ref": "pkg:composer/symfony/var-dumper@v8.2.1",
             "group": "symfony",
             "name": "var-dumper",
-            "version": "v8.2.0",
-            "purl": "pkg:composer/symfony/var-dumper@v8.2.0",
+            "version": "v8.2.1",
+            "purl": "pkg:composer/symfony/var-dumper@v8.2.1",
             "description": "Provides mechanisms for walking through any arbitrary PHP variable",
             "licenses": [
                 {

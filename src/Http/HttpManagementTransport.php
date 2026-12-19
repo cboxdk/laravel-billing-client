@@ -488,7 +488,10 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
         return MarketplacePayee::fromResponse($this->put($path, $attributes), $path);
     }
 
-    /** A 404 with the controller's `{error}` body is "no payee yet"; a route 404 still throws. */
+    /**
+     * A 404 with the controller's `{error}` body is "no payee yet"; a route 404 still throws, and so
+     * does `marketplace_disabled`, Billing's answer while its marketplace is switched off.
+     */
     public function payee(string $org): ?MarketplacePayee
     {
         $path = '/marketplace/payees/'.rawurlencode($org);
@@ -496,7 +499,7 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
         try {
             return MarketplacePayee::fromResponse($this->get($path), $path);
         } catch (BillingRefused $e) {
-            if ($e->status === 404 && $this->isControllerNotFound($e->body)) {
+            if ($e->status === 404 && $this->isControllerNotFound($e->body) && $e->errorCode() !== 'marketplace_disabled') {
                 return null;
             }
 
