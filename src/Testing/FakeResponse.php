@@ -18,11 +18,13 @@ readonly class FakeResponse
     /**
      * @param  array<string, mixed>|null  $body
      * @param  array<string, string>  $headers
+     * @param  string|null  $bytes  a body that is not JSON (a PDF); sent instead of `body` when set
      */
     public function __construct(
         public int $status,
         public ?array $body,
         public array $headers = [],
+        public ?string $bytes = null,
     ) {}
 
     /**
@@ -48,6 +50,12 @@ readonly class FakeResponse
         return new self(422, ['message' => $message, 'errors' => [$field => [$message]]]);
     }
 
+    /** A body that is not JSON, such as a PDF, with its content type. */
+    public static function bytes(string $bytes, string $contentType, int $status = 200): self
+    {
+        return new self($status, null, ['Content-Type' => $contentType], $bytes);
+    }
+
     public static function noContent(): self
     {
         return new self(204, null);
@@ -55,6 +63,6 @@ readonly class FakeResponse
 
     public function toPromise(): PromiseInterface
     {
-        return HttpFactory::response($this->body, $this->status, $this->headers);
+        return HttpFactory::response($this->bytes ?? $this->body, $this->status, $this->headers);
     }
 }

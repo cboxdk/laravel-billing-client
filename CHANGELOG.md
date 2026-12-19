@@ -6,6 +6,24 @@ release may change behaviour, and every such change is listed with an upgrade no
 
 ## [Unreleased]
 
+Paid marketplace apps: their plans, the developers Billing pays, and one installation's subscription by its reference. Additive: `^0.7` keeps resolving. The app endpoints match Billing's `apps/marketplace-payouts`; the payee and statement endpoints are written against the agreed contract while Billing builds them (scopes `marketplace:read`, `marketplace:write`).
+
+### Added
+
+- `putMarketplaceApp($appKey, $app)` and `marketplaceApp($appKey)`: `PUT`/`GET /v1/marketplace/apps/{app_key}` with `{name, payee, platform_fee_bp?, tax_class?, plans}`. Each plan is `free`, `recurring`, `usage` or `one_time`, priced per currency in minor units excluding VAT; a usage plan has a `meter`, a `unit_price`, a `base` and a `cap` of `{units}` or `{amount, currency}` (`UsageCap`). Each comes back with Billing's plan key to subscribe an installation to (`MarketplaceAppPlan::$billingPlan`, Billing's `plan`, such as `app-labels-pro`), its ids, `active` and `version`. A put says whether it `created` the app (201) and, in `priceChanges`, how many subscribers of each changed plan moved now and how many got notice (`AppPriceChange`). Needs an operator token bound to the product.
+- `chargeAppPlan($org, $appKey, $planKey, $idempotencyKey, $reference)`: an app's one-time charge, `POST /v1/subscriptions/{org}/invoice-items` with `app_plan: {app_key}/{plan_key}` alone; Billing prices the line from the plan in the account currency.
+- `addInvoiceItem($org, $description, $amountMinor, $reason, $idempotencyKey, $reference)`: a plain one-off line or credit on the next invoice. An item Billing holds for an approval reads `isPendingApproval()`. Both need an operator token.
+- `BillingRefused::errorCode()`: Billing's code from a refusal's `code` or `error`, such as `app_reference_required`, `app_plan_unavailable` and `app_cancels_at_period_end`; null when the body carries a sentence instead.
+- `putPayee($org, $attributes)`, `payee($org)` (null when Billing has none) and `payeeOnboardingLink($org, $returnUrl, $refreshUrl)`: the developer organization Billing pays through Stripe Connect, and the onboarding link to send its owner to.
+- `payeeStatement($org, $period)` and `payeeStatementPdf($org, $period)`: the monthly statement (`gross`, Cbox's `fee`, `refunds`, `net`, `carried_over`, `payout`) for `YYYY-MM`, and its PDF bytes.
+- `reference` on `subscription()`, `changePlan()`, `cancel()` and `ingestUsageEvents()`: they act on the organization's subscription for that reference (an app installation `{organization}:{app key}`) and leave its others alone. Subscribe already took one.
+- Behind two new contracts, `MarketplaceTransport` and `ReferencedSubscriptionTransport`; the HTTP transport and the fake implement both, and a transport of your own without them gets an `UnsupportedOperation`.
+- `FakeManagementTransport` keeps apps and payees and refuses what Billing refuses for an app (the codes above, a plan spec Billing cannot sell), versions a changed plan and gives a raised plan's subscribers notice, retires a plan left out, keeps each referenced subscription apart under `{org}#{reference}`, and adds `completePayeeOnboarding()`, `withPayeeStatement()`, `invoiceItems($org, $reference)` and a `$reference` on `recordedUsageEvents()`. `FakeResponse::bytes()` answers a body that is not JSON.
+
+### Changed
+
+- The fake answers a referenced subscription's `organization_ref` with the organization, as Billing does, and prices it with the organization's seeded tax.
+
 ## [0.7.6] - 2026-12-08
 
 Feature answers with an access programme grant are read again. A fix: `^0.7` keeps resolving.

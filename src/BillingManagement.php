@@ -12,12 +12,14 @@ use Cbox\Billing\Client\Contracts\IdempotentSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSubscriptionTransport;
 use Cbox\Billing\Client\Contracts\InvoiceTransport;
 use Cbox\Billing\Client\Contracts\ManagementTransport;
+use Cbox\Billing\Client\Contracts\MarketplaceTransport;
 use Cbox\Billing\Client\Contracts\OneOffCheckoutTransport;
 use Cbox\Billing\Client\Contracts\OneOffQuoteTransport;
 use Cbox\Billing\Client\Contracts\OrganizationProfileTransport;
 use Cbox\Billing\Client\Contracts\OrganizationReadTransport;
 use Cbox\Billing\Client\Contracts\PlanChangeSessionTransport;
 use Cbox\Billing\Client\Contracts\PortalSectionTransport;
+use Cbox\Billing\Client\Contracts\ReferencedSubscriptionTransport;
 use Cbox\Billing\Client\Contracts\ResourceLimitTransport;
 use Cbox\Billing\Client\Contracts\SeatTransport;
 use Cbox\Billing\Client\Contracts\SubscribeOptionsTransport;
@@ -38,6 +40,8 @@ use Cbox\Billing\Client\ValueObjects\IssuedInvoice;
 use Cbox\Billing\Client\ValueObjects\LimitIncrease;
 use Cbox\Billing\Client\ValueObjects\LimitIncreaseInput;
 use Cbox\Billing\Client\ValueObjects\LimitIncreasePage;
+use Cbox\Billing\Client\ValueObjects\MarketplaceApp;
+use Cbox\Billing\Client\ValueObjects\MarketplacePayee;
 use Cbox\Billing\Client\ValueObjects\NewInvoice;
 use Cbox\Billing\Client\ValueObjects\OneOffCheckoutItem;
 use Cbox\Billing\Client\ValueObjects\OneOffCheckoutSession;
@@ -45,6 +49,8 @@ use Cbox\Billing\Client\ValueObjects\OneOffQuote;
 use Cbox\Billing\Client\ValueObjects\OrganizationApps;
 use Cbox\Billing\Client\ValueObjects\OrganizationBundles;
 use Cbox\Billing\Client\ValueObjects\OrganizationProfile;
+use Cbox\Billing\Client\ValueObjects\PayeeOnboardingLink;
+use Cbox\Billing\Client\ValueObjects\PayeeStatement;
 use Cbox\Billing\Client\ValueObjects\PaymentIntent;
 use Cbox\Billing\Client\ValueObjects\PaymentMethod;
 use Cbox\Billing\Client\ValueObjects\Plan;
@@ -54,6 +60,7 @@ use Cbox\Billing\Client\ValueObjects\ResourceLimit;
 use Cbox\Billing\Client\ValueObjects\SetupIntent;
 use Cbox\Billing\Client\ValueObjects\Subscription;
 use Cbox\Billing\Client\ValueObjects\SubscriptionChange;
+use Cbox\Billing\Client\ValueObjects\SubscriptionInvoiceItem;
 use Cbox\Billing\Client\ValueObjects\SubscriptionPage;
 use Cbox\Billing\Client\ValueObjects\SubscriptionResult;
 use Cbox\Billing\Client\ValueObjects\UsageEvent;
@@ -161,12 +168,18 @@ class BillingManagement
     }
 
     /**
-     * The organization's current subscription, or null when it has none.
+     * The organization's current subscription, or null when it has none. With `reference`, the
+     * subscription for that reference (a Sites website, a marketplace app installation).
      *
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when `reference` is given and the transport does not implement {@see ReferencedSubscriptionTransport}
      */
-    public function subscription(string $org): ?Subscription
+    public function subscription(string $org, ?string $reference = null): ?Subscription
     {
+        if ($reference !== null) {
+            return $this->referencedTransport(__FUNCTION__)->referencedSubscription($org, $reference);
+        }
+
         return $this->transport->subscription($org);
     }
 
@@ -180,6 +193,11 @@ class BillingManagement
      * takes a day after today and less than one period of the plan away, and refuses it beside a
      * trial (a BillingRefused with `billing_anchor_date_out_of_range` or
      * `billing_anchor_date_with_trial`). Either needs a Billing server from 2026-11-25 on.
+     *
+     * A marketplace app plan (`app-{app key}-{plan key}`) needs the reference
+     * `{organization}:{app key}`. Billing refuses it otherwise with a 422 whose
+     * {@see BillingRefused::errorCode()} is `app_reference_required`, and a one-time or retired app
+     * plan with `app_plan_unavailable`.
      *
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
      * @throws UnsupportedOperation when `reference` or `billingAnchorDate` is given and the transport does not implement {@see SubscribeOptionsTransport}
@@ -224,10 +242,19 @@ class BillingManagement
      * the proration lines. This signature previously claimed a Subscription that the endpoint has
      * never returned, so the method threw on every call.
      *
+     * With `reference`, the change applies to the subscription for that reference. An app
+     * subscription changes only to another plan of the same app; anything else is a 422 with
+     * {@see BillingRefused::errorCode()} `app_plan_unavailable`.
+     *
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when `reference` is given and the transport does not implement {@see ReferencedSubscriptionTransport}
      */
-    public function changePlan(string $org, string $plan, ?string $idempotencyKey = null): ChangePreview
+    public function changePlan(string $org, string $plan, ?string $idempotencyKey = null, ?string $reference = null): ChangePreview
     {
+        if ($reference !== null) {
+            return $this->referencedTransport(__FUNCTION__)->changeReferencedPlan($org, $reference, $plan, $idempotencyKey);
+        }
+
         if ($idempotencyKey !== null) {
             if (! $this->transport instanceof IdempotentSubscriptionTransport) {
                 throw UnsupportedOperation::missingContract($this->transport, IdempotentSubscriptionTransport::class, __FUNCTION__);
@@ -282,11 +309,21 @@ class BillingManagement
      *
      * Before 0.4.0 the default was immediate, which cut a paying customer off mid-period.
      *
+     * With `reference`, it cancels the subscription for that reference (a marketplace app
+     * installation `{organization}:{app key}`) and leaves the organization's others alone. An app
+     * subscription only cancels at period end: `atPeriodEnd: false` is a 422 with
+     * {@see BillingRefused::errorCode()} `app_cancels_at_period_end`.
+     *
      * @throws BillingRefused when billing refuses (no subscription → 404)
      * @throws BillingUnavailable when billing cannot answer
+     * @throws UnsupportedOperation when `reference` is given and the transport does not implement {@see ReferencedSubscriptionTransport}
      */
-    public function cancel(string $org, bool $atPeriodEnd = true, ?string $idempotencyKey = null): Subscription
+    public function cancel(string $org, bool $atPeriodEnd = true, ?string $idempotencyKey = null, ?string $reference = null): Subscription
     {
+        if ($reference !== null) {
+            return $this->referencedTransport(__FUNCTION__)->cancelReferenced($org, $reference, $atPeriodEnd, $idempotencyKey);
+        }
+
         if ($idempotencyKey !== null) {
             if (! $this->transport instanceof IdempotentSubscriptionTransport) {
                 throw UnsupportedOperation::missingContract($this->transport, IdempotentSubscriptionTransport::class, __FUNCTION__);
@@ -419,9 +456,20 @@ class BillingManagement
      *
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
      */
-    /** @param list<UsageEvent> $events */
-    public function ingestUsageEvents(string $org, array $events): UsageEventReceipt
+    /**
+     * Report usage events for `org`. With `reference`, Billing counts them under that reference's
+     * subscription (`{org}#{reference}`), such as a marketplace app installation's meter.
+     *
+     * @param  list<UsageEvent>  $events
+     *
+     * @throws UnsupportedOperation when the transport does not implement {@see UsageEventTransport}, or {@see ReferencedSubscriptionTransport} with `reference`
+     */
+    public function ingestUsageEvents(string $org, array $events, ?string $reference = null): UsageEventReceipt
     {
+        if ($reference !== null) {
+            return $this->referencedTransport(__FUNCTION__)->ingestReferencedUsageEvents($org, $reference, $events);
+        }
+
         if (! $this->transport instanceof UsageEventTransport) {
             throw UnsupportedOperation::missingContract($this->transport, UsageEventTransport::class, __FUNCTION__);
         }
@@ -757,6 +805,155 @@ class BillingManagement
     public function invoice(string $org, string $number): IssuedInvoice
     {
         return $this->invoiceTransport(__FUNCTION__)->invoice($org, $number);
+    }
+
+    /**
+     * Add `$amountMinor` (minor units of the account currency, excluding VAT; negative for a
+     * credit) to the next invoice of `org`'s subscription for `reference` (its own with null).
+     * Needs an operator token (one without an organization). Billing may hold a large credit for
+     * an approval: {@see SubscriptionInvoiceItem::isPendingApproval()}. A marketplace app's one-time
+     * charge is {@see chargeAppPlan()}.
+     *
+     * @throws TransportException a BillingRefused when billing says no (404 with no subscription for the reference, 409 `no_next_invoice`, 403 for a token bound to an organization), a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when the transport does not implement {@see ReferencedSubscriptionTransport}
+     */
+    public function addInvoiceItem(string $org, string $description, int $amountMinor, string $reason, string $idempotencyKey, ?string $reference = null): SubscriptionInvoiceItem
+    {
+        return $this->referencedTransport(__FUNCTION__)->addInvoiceItem($org, $description, $amountMinor, $reason, $idempotencyKey, $reference);
+    }
+
+    /**
+     * Charge `org` the one-time plan `$planKey` of marketplace app `$appKey` (`setup` of `labels`):
+     * a line on the next invoice of its subscription for `reference` (its own with null), with the
+     * plan's name and price in the account's currency, attributed to the app's payee. Needs an
+     * operator token bound to the app's product. Billing refuses a plan that is not one-time or
+     * no longer sold with a 422 whose {@see BillingRefused::errorCode()} is `app_plan_unavailable`,
+     * and a plan without a price in the account's currency with `plan_currency_unavailable`.
+     *
+     * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when the transport does not implement {@see MarketplaceTransport}
+     */
+    public function chargeAppPlan(string $org, string $appKey, string $planKey, string $idempotencyKey, ?string $reference = null): SubscriptionInvoiceItem
+    {
+        return $this->marketplaceTransport(__FUNCTION__)->chargeAppPlan($org, $appKey, $planKey, $idempotencyKey, $reference);
+    }
+
+    /**
+     * Create or replace the marketplace app `$appKey` with its plans. Each plan comes back with the
+     * Billing plan key to subscribe an installation to ({@see MarketplaceApp::plan()}). The answer
+     * says whether the app was `created` and, per plan whose terms changed, how many subscribers
+     * moved now and how many got notice ({@see MarketplaceApp::$priceChanges}). A plan left out is no
+     * longer sold; whoever holds it keeps it. `platform_fee_bp` defaults to 2000 and `tax_class` to
+     * `digital_service`. A usage plan needs a `meter`, a `unit_price` and a `cap` of `{units}` or
+     * `{amount, currency}`. Billing refuses a spec it cannot sell with a 422 and a sentence in
+     * `error`. Needs an operator token bound to the product the app is sold under.
+     *
+     * @param  array{name: string, payee: string, platform_fee_bp?: int, tax_class?: string, plans: list<array{key: string, name?: string, model: string, prices?: array<string, int>, interval?: string, trial_days?: int, meter?: string, unit_price?: array<string, int>, cap?: array{units: int}|array{amount: int, currency: string}, base?: array<string, int>}>}  $app
+     *
+     * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when the transport does not implement {@see MarketplaceTransport}
+     */
+    public function putMarketplaceApp(string $appKey, array $app): MarketplaceApp
+    {
+        return $this->marketplaceTransport(__FUNCTION__)->putMarketplaceApp($appKey, $app);
+    }
+
+    /**
+     * The marketplace app `$appKey` with its plans.
+     *
+     * @throws TransportException a BillingRefused when billing says no (404 for an unknown app), a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when the transport does not implement {@see MarketplaceTransport}
+     */
+    public function marketplaceApp(string $appKey): MarketplaceApp
+    {
+        return $this->marketplaceTransport(__FUNCTION__)->marketplaceApp($appKey);
+    }
+
+    /**
+     * Create or update the payee for developer organization `$org`: who Billing pays for its apps.
+     *
+     * @param  array{business_name: string, country: string, vat_id: string}  $attributes
+     *
+     * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when the transport does not implement {@see MarketplaceTransport}
+     */
+    public function putPayee(string $org, array $attributes): MarketplacePayee
+    {
+        return $this->marketplaceTransport(__FUNCTION__)->putPayee($org, $attributes);
+    }
+
+    /**
+     * The payee for `$org`, or null when Billing has none yet.
+     *
+     * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when the transport does not implement {@see MarketplaceTransport}
+     */
+    public function payee(string $org): ?MarketplacePayee
+    {
+        return $this->marketplaceTransport(__FUNCTION__)->payee($org);
+    }
+
+    /**
+     * A Stripe Connect onboarding link to send `$org`'s owner to. Stripe returns them to
+     * `$returnUrl`, or to `$refreshUrl` when the link expired (mint a new one there).
+     *
+     * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when the transport does not implement {@see MarketplaceTransport}
+     */
+    public function payeeOnboardingLink(string $org, string $returnUrl, string $refreshUrl): PayeeOnboardingLink
+    {
+        return $this->marketplaceTransport(__FUNCTION__)->payeeOnboardingLink($org, $returnUrl, $refreshUrl);
+    }
+
+    /**
+     * `$org`'s payout statement for `$period` (`YYYY-MM`).
+     *
+     * @throws InvalidArgumentException a period that is not `YYYY-MM`
+     * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when the transport does not implement {@see MarketplaceTransport}
+     */
+    public function payeeStatement(string $org, string $period): PayeeStatement
+    {
+        return $this->marketplaceTransport(__FUNCTION__)->payeeStatement($org, self::period($period));
+    }
+
+    /**
+     * `$org`'s payout statement for `$period` (`YYYY-MM`) as PDF bytes.
+     *
+     * @throws InvalidArgumentException a period that is not `YYYY-MM`
+     * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when the transport does not implement {@see MarketplaceTransport}
+     */
+    public function payeeStatementPdf(string $org, string $period): string
+    {
+        return $this->marketplaceTransport(__FUNCTION__)->payeeStatementPdf($org, self::period($period));
+    }
+
+    private static function period(string $period): string
+    {
+        if (preg_match('/\A\d{4}-(0[1-9]|1[0-2])\z/', $period) !== 1) {
+            throw new InvalidArgumentException("A statement period is YYYY-MM, not [{$period}].");
+        }
+
+        return $period;
+    }
+
+    private function marketplaceTransport(string $method): MarketplaceTransport
+    {
+        if (! $this->transport instanceof MarketplaceTransport) {
+            throw UnsupportedOperation::missingContract($this->transport, MarketplaceTransport::class, $method);
+        }
+
+        return $this->transport;
+    }
+
+    private function referencedTransport(string $method): ReferencedSubscriptionTransport
+    {
+        if (! $this->transport instanceof ReferencedSubscriptionTransport) {
+            throw UnsupportedOperation::missingContract($this->transport, ReferencedSubscriptionTransport::class, $method);
+        }
+
+        return $this->transport;
     }
 
     /**
