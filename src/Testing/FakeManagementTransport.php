@@ -2258,6 +2258,8 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
             ],
             'add_ons' => [],
             'bundle' => $subscription->bundle?->toArray(),
+            'channel' => $subscription->channel,
+            'app_store' => $subscription->appStore?->toArray(),
         ];
     }
 
@@ -2316,6 +2318,8 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
             'discount' => $this->presentDiscount($subscription->discount),
             'reference' => null,
             'bundle' => $subscription->bundle?->toArray(),
+            'channel' => $subscription->channel,
+            'app_store' => $subscription->appStore?->toArray(),
             'updated_at' => $this->date($updatedAt),
         ];
     }

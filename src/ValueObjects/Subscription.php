@@ -30,6 +30,11 @@ use DateTimeImmutable;
  * sent no id (an older Billing).
  *
  * Since 0.7.2 it carries the base `seats` bought. An older server omits it: it reads as 1.
+ *
+ * Since 0.8.1 it carries the `channel` that sells it: `billing`, or `app_store` when it was bought
+ * in an iPhone app (Billing ADR 0004). Apple then charges for it, Billing refuses every change,
+ * cancel and payment call for it, and `appStore` says where Apple says it stands and where it is
+ * managed ({@see AppStoreSubscription}). An older server omits them: `billing` and null.
  */
 readonly class Subscription
 {
@@ -49,7 +54,19 @@ readonly class Subscription
         public ?RecurringPrice $recurring = null,
         public string $id = '',
         public int $seats = 1,
+        public string $channel = self::CHANNEL_BILLING,
+        public ?AppStoreSubscription $appStore = null,
     ) {}
+
+    public const string CHANNEL_BILLING = 'billing';
+
+    public const string CHANNEL_APP_STORE = 'app_store';
+
+    /** True when it was bought in the App Store: Apple charges for it, and it is changed and cancelled there only. */
+    public function isAppStore(): bool
+    {
+        return $this->channel === self::CHANNEL_APP_STORE;
+    }
 
     /** True while the subscription is in a free trial. */
     public function isTrialing(): bool

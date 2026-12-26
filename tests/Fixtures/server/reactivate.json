@@ -18,6 +18,8 @@
         "pending_change": null,
         "add_ons": [],
         "discount": null,
-        "bundle": null
+        "bundle": null,
+        "channel": "billing",
+        "app_store": null
     }
 }

@@ -19,6 +19,8 @@ use DateTimeImmutable;
  *
  * Since 0.4.4 it carries the `reference` (what inside the organization it is for, such as a Sites
  * website; null for the organization itself) and the `bundle` benefit on it.
+ *
+ * Since 0.8.1 it carries the `channel` and the `appStore` block, as {@see Subscription} does.
  */
 readonly class SubscriptionChange
 {
@@ -41,7 +43,15 @@ readonly class SubscriptionChange
         public ?DateTimeImmutable $updatedAt = null,
         public ?string $reference = null,
         public ?SubscriptionBundle $bundle = null,
+        public string $channel = Subscription::CHANNEL_BILLING,
+        public ?AppStoreSubscription $appStore = null,
     ) {}
+
+    /** True when it was bought in the App Store: Apple charges for it, and it is changed and cancelled there only. */
+    public function isAppStore(): bool
+    {
+        return $this->channel === Subscription::CHANNEL_APP_STORE;
+    }
 
     /** Your tenant key for the organization, or Billing's organization id when it has none. */
     public function organizationKey(): string
