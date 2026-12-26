@@ -30,6 +30,7 @@ use Cbox\Billing\Client\Enums\PortalSection;
 use Cbox\Billing\Client\Exceptions\BillingRefused;
 use Cbox\Billing\Client\Exceptions\BillingUnavailable;
 use Cbox\Billing\Client\Exceptions\TransportException;
+use Cbox\Billing\Client\ValueObjects\AppStoreSubscription;
 use Cbox\Billing\Client\ValueObjects\BillingPeriod;
 use Cbox\Billing\Client\ValueObjects\CancelPreview;
 use Cbox\Billing\Client\ValueObjects\ChangePreview;
@@ -1284,6 +1285,8 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
             updatedAt: $this->date($raw['updated_at'] ?? null),
             reference: $this->nullableString($raw, 'reference'),
             bundle: BundlePayload::subscriptionBundle($raw['bundle'] ?? null, $path),
+            channel: $this->nullableString($raw, 'channel') ?? Subscription::CHANNEL_BILLING,
+            appStore: AppStoreSubscription::fromArray($raw['app_store'] ?? null),
         );
     }
 

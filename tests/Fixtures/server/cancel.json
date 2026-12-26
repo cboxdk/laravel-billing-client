@@ -82,6 +82,8 @@
                 "price_after": "DKK 219,00",
                 "message": "“Included with Cbox Billing” no longer applies to Cbox Tax from 15 Nov 2026. From then Cbox Tax costs DKK 219.00 per month, excl. VAT."
             }
-        ]
+        ],
+        "channel": "billing",
+        "app_store": null
     }
 }

@@ -64,6 +64,8 @@
                 "total_minor": 6125,
                 "reason": null
             }
-        }
+        },
+        "channel": "billing",
+        "app_store": null
     }
 }

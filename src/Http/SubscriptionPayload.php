@@ -7,6 +7,7 @@ namespace Cbox\Billing\Client\Http;
 use Cbox\Billing\Client\Enums\InvoicePayment;
 use Cbox\Billing\Client\Exceptions\TransportException;
 use Cbox\Billing\Client\Kept\KeptSubscriptions;
+use Cbox\Billing\Client\ValueObjects\AppStoreSubscription;
 use Cbox\Billing\Client\ValueObjects\ChargedInvoice;
 use Cbox\Billing\Client\ValueObjects\PendingChange;
 use Cbox\Billing\Client\ValueObjects\PriceTax;
@@ -49,6 +50,8 @@ class SubscriptionPayload
             recurring: TaxPayload::recurring($raw['recurring'] ?? null),
             id: WireId::from($raw['id'] ?? null) ?? '',
             seats: is_int($raw['seats'] ?? null) && $raw['seats'] >= 1 ? $raw['seats'] : 1,
+            channel: self::nullableString($raw, 'channel') ?? Subscription::CHANNEL_BILLING,
+            appStore: AppStoreSubscription::fromArray($raw['app_store'] ?? null),
         );
     }
 
@@ -148,6 +151,8 @@ class SubscriptionPayload
                 'effective_at' => self::format($subscription->pendingChange->effectiveAt),
             ],
             'bundle' => $subscription->bundle?->toArray(),
+            'channel' => $subscription->channel,
+            'app_store' => $subscription->appStore?->toArray(),
             'recurring' => $recurring === null ? null : [
                 'net_minor' => $recurring->netMinor,
                 'currency' => $recurring->currency,

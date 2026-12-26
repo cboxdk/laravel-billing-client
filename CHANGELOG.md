@@ -4,6 +4,16 @@ All notable changes to `cboxdk/laravel-billing-client`. The package is 0.x: a mi
 release may change behaviour, and every such change is listed with an upgrade note.
 
 
+## [Unreleased]
+
+Subscriptions bought in the App Store read as such (cbox-billing ADR 0004). Nothing existing changes; a patch: `^0.8` keeps resolving.
+
+### Added
+
+- `Subscription::$channel` and `SubscriptionChange::$channel`: `billing`, or `app_store` when it was bought in an iPhone app, with `isAppStore()` and the `CHANNEL_*` constants. An older Billing omits it: `billing`.
+- `Subscription::$appStore` and `SubscriptionChange::$appStore` (`AppStoreSubscription`, null when Apple never sold it): `active`, `status` (`renewing`, `expiring`, `grace_period`, `billing_retry`, `expired`, `refunded`, `revoked`), `servesBoughtPlan`, `renews`, `plan`, `productId`, `environment`, `expiresAt`, `chargedBy` (`apple`) and `manageUrl` (`https://apps.apple.com/account/subscriptions`), with `isRetrying()` and `hasEnded()`. Billing refuses change, cancel and payment calls on an App Store subscription with 409 `app_store_subscription`: send people to `manageUrl` instead.
+- The kept copy and `FakeManagementTransport` carry both, and the recorded server fixtures do too.
+
 ## [0.8.0] - 2026-12-19
 
 Paid marketplace apps: their plans, the developers Billing pays, and one installation's subscription by its reference. Nothing existing changes, but this is a new minor: an app constrained to `^0.7` must widen to `^0.7 || ^0.8` (or `^0.8`) to get it. Every endpoint matches Cbox Billing's marketplace (cbox-billing #569; scopes `marketplace:read`, `marketplace:write`). A Billing that has the marketplace switched off (`CBOX_BILLING_MARKETPLACE_ENABLED`) refuses these calls with 404 `marketplace_disabled`, which reaches you as `BillingRefused` with that `errorCode()`.
