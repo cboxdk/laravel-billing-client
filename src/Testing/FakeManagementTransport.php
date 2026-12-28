@@ -2125,7 +2125,9 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
             }
         }
 
-        if (isset($this->plans[$plan]) && ($refused = $this->refuseInterval($this->plans[$plan], $payload))) {
+        $sold = $this->plans[$plan] ?? null;
+
+        if ($sold instanceof Plan && ($refused = $this->refuseInterval($sold, $payload))) {
             return $refused;
         }
 
