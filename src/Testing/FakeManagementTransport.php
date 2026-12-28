@@ -7,6 +7,7 @@ namespace Cbox\Billing\Client\Testing;
 use Cbox\Billing\Client\Contracts\AppListTransport;
 use Cbox\Billing\Client\Contracts\BundleTransport;
 use Cbox\Billing\Client\Contracts\CouponCheckoutTransport;
+use Cbox\Billing\Client\Contracts\EnrollmentTransport;
 use Cbox\Billing\Client\Contracts\HostedSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSubscriptionTransport;
@@ -38,6 +39,7 @@ use Cbox\Billing\Client\ValueObjects\BundleConsequence;
 use Cbox\Billing\Client\ValueObjects\CancelPreview;
 use Cbox\Billing\Client\ValueObjects\ChangePreview;
 use Cbox\Billing\Client\ValueObjects\CheckoutSession;
+use Cbox\Billing\Client\ValueObjects\Enrollment;
 use Cbox\Billing\Client\ValueObjects\Entitlement;
 use Cbox\Billing\Client\ValueObjects\Invoice;
 use Cbox\Billing\Client\ValueObjects\IssuedInvoice;
@@ -144,9 +146,68 @@ use Illuminate\Http\Client\Request;
  * {@see requireProvisionedOrganizations()} to also refuse a subscribe or checkout for an
  * organization that was never provisioned, as the server does.
  */
-class FakeManagementTransport implements AppListTransport, BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, IntervalTransport, InvoiceTransport, ManagementTransport, MarketplaceTransport, OneOffCheckoutTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ReferencedSubscriptionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
+class FakeManagementTransport implements AppListTransport, BundleTransport, CouponCheckoutTransport, EnrollmentTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, IntervalTransport, InvoiceTransport, ManagementTransport, MarketplaceTransport, OneOffCheckoutTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ReferencedSubscriptionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
 {
     use InteractsWithResourceLimits;
+
+    /** @var array<string, array<string, string>> service => org => subject of the enrollment */
+    private array $enrollments = [];
+
+    /** @var array<string, string> service => the mode a not-yet-enrolled organization meets */
+    private array $enrollmentModes = [];
+
+    /** Answer enrollments in `$service` with `$mode` (such as `waitlist`) instead of enrolling: Billing's non-open policy. */
+    public function withEnrollmentMode(string $service, string $mode): static
+    {
+        $this->enrollmentModes[$service] = $mode;
+
+        return $this;
+    }
+
+    /** Seed an organization as enrolled in `$service`. */
+    public function withEnrollment(string $service, string $org, string $subject = 'seed'): static
+    {
+        $this->enrollments[$service][$org] = $subject;
+
+        return $this;
+    }
+
+    public function isEnrolled(string $service, string $org): bool
+    {
+        return isset($this->enrollments[$service][$org]);
+    }
+
+    public function enroll(string $service, string $org, string $subject, string $name, string $email): Enrollment
+    {
+        return $this->wire()->enroll($service, $org, $subject, $name, $email);
+    }
+
+    public function leave(string $service, string $org, string $subject): bool
+    {
+        return $this->wire()->leave($service, $org, $subject);
+    }
+
+    /** @param  array<array-key, mixed>  $payload */
+    private function enrollment(string $service, string $action, array $payload): FakeResponse
+    {
+        $org = is_string($payload['organization'] ?? null) ? $payload['organization'] : '';
+        $subject = is_string($payload['subject'] ?? null) ? $payload['subject'] : '';
+        if ($org === '' || $subject === '') {
+            return FakeResponse::error(422, 'The subject and organization fields are required.');
+        }
+        if ($action === 'leave') {
+            $left = isset($this->enrollments[$service][$org]);
+            unset($this->enrollments[$service][$org]);
+
+            return FakeResponse::json(['enrolled' => false, 'left' => $left, 'service' => $service, 'organization' => $org]);
+        }
+        if (! $this->isEnrolled($service, $org) && isset($this->enrollmentModes[$service])) {
+            return FakeResponse::json(['enrolled' => false, 'reason' => $this->enrollmentModes[$service], 'service' => $service, 'organization' => $org]);
+        }
+        $this->enrollments[$service][$org] ??= $subject;
+
+        return FakeResponse::json(['enrolled' => true, 'reason' => 'enrolled', 'service' => $service, 'organization' => $org]);
+    }
 
     /** @var array<string, true> */
     private array $oneOffProducts = [];
@@ -826,6 +887,7 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
         }
 
         return match (true) {
+            $method === 'POST' && $count === 4 && $resource === 'access' && $segments[1] === 'services' && in_array($segments[3], ['enroll', 'leave'], true) => $this->enrollment($segments[2], $segments[3], $payload),
             $method === 'POST' && $segments === ['events'] => $this->storeUsageEvents($payload),
             $method === 'GET' && $segments === ['plans'] => $this->listPlans($query),
             $method === 'GET' && $segments === ['subscriptions'] => $this->listSubscriptionChanges($query),

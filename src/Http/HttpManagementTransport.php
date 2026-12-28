@@ -7,6 +7,7 @@ namespace Cbox\Billing\Client\Http;
 use Cbox\Billing\Client\Contracts\AppListTransport;
 use Cbox\Billing\Client\Contracts\BundleTransport;
 use Cbox\Billing\Client\Contracts\CouponCheckoutTransport;
+use Cbox\Billing\Client\Contracts\EnrollmentTransport;
 use Cbox\Billing\Client\Contracts\HostedSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSubscriptionTransport;
@@ -36,6 +37,7 @@ use Cbox\Billing\Client\ValueObjects\BillingPeriod;
 use Cbox\Billing\Client\ValueObjects\CancelPreview;
 use Cbox\Billing\Client\ValueObjects\ChangePreview;
 use Cbox\Billing\Client\ValueObjects\CheckoutSession;
+use Cbox\Billing\Client\ValueObjects\Enrollment;
 use Cbox\Billing\Client\ValueObjects\Entitlement;
 use Cbox\Billing\Client\ValueObjects\Invoice;
 use Cbox\Billing\Client\ValueObjects\InvoiceRefundResult;
@@ -96,7 +98,7 @@ use Throwable;
  * value pulled off the wire is validated and cast explicitly; a missing or wrong-typed
  * required field is a malformed response, not a silent default.
  */
-class HttpManagementTransport implements AppListTransport, BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, IntervalTransport, InvoiceTransport, ManagementTransport, MarketplaceTransport, OneOffCheckoutTransport, OneOffQuoteTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ReferencedSubscriptionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
+class HttpManagementTransport implements AppListTransport, BundleTransport, CouponCheckoutTransport, EnrollmentTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, IntervalTransport, InvoiceTransport, ManagementTransport, MarketplaceTransport, OneOffCheckoutTransport, OneOffQuoteTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ReferencedSubscriptionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
 {
     public function __construct(
         private readonly HttpFactory $http,
@@ -231,6 +233,30 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
             taxIdSupported: array_key_exists('tax_id', $raw),
             shared: ($raw['account'] ?? null) === 'shared',
         );
+    }
+
+    public function enroll(string $service, string $org, string $subject, string $name, string $email): Enrollment
+    {
+        $path = '/access/services/'.rawurlencode($service).'/enroll';
+        $body = $this->post($path, ['subject' => $subject, 'organization' => $org, 'organization_name' => $name, 'email' => $email]);
+
+        if (! is_bool($body['enrolled'] ?? null) || ! is_string($body['reason'] ?? null)) {
+            throw TransportException::malformed($path, 'missing boolean [enrolled] or string [reason]');
+        }
+
+        return new Enrollment($body['enrolled'], $body['reason']);
+    }
+
+    public function leave(string $service, string $org, string $subject): bool
+    {
+        $path = '/access/services/'.rawurlencode($service).'/leave';
+        $body = $this->post($path, ['subject' => $subject, 'organization' => $org]);
+
+        if (! is_bool($body['left'] ?? null)) {
+            throw TransportException::malformed($path, 'missing boolean [left]');
+        }
+
+        return $body['left'];
     }
 
     public function subscribe(string $org, string $plan, ?string $idempotencyKey = null): SubscriptionResult
