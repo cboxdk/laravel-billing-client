@@ -10,6 +10,7 @@ use Cbox\Billing\Client\Contracts\CouponCheckoutTransport;
 use Cbox\Billing\Client\Contracts\HostedSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSubscriptionTransport;
+use Cbox\Billing\Client\Contracts\IntervalTransport;
 use Cbox\Billing\Client\Contracts\InvoiceTransport;
 use Cbox\Billing\Client\Contracts\ManagementTransport;
 use Cbox\Billing\Client\Contracts\MarketplaceTransport;
@@ -200,10 +201,18 @@ class BillingManagement
      * plan with `app_plan_unavailable`.
      *
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     *                            `interval` (since 0.8.1) buys the plan at another of its intervals, such as `year` for a plan
+     *                            sold by the month and by the year ({@see Plan::$prices}); Billing refuses one it does not sell
+     *                            with a 422. Left out, the plan's own interval, as before.
      * @throws UnsupportedOperation when `reference` or `billingAnchorDate` is given and the transport does not implement {@see SubscribeOptionsTransport}
+     * @throws UnsupportedOperation when `interval` is given and the transport does not implement {@see IntervalTransport}
      */
-    public function subscribe(string $org, string $plan, ?string $idempotencyKey = null, ?string $reference = null, ?DateTimeInterface $billingAnchorDate = null): SubscriptionResult
+    public function subscribe(string $org, string $plan, ?string $idempotencyKey = null, ?string $reference = null, ?DateTimeInterface $billingAnchorDate = null, ?string $interval = null): SubscriptionResult
     {
+        if ($interval !== null) {
+            return $this->intervalTransport(__FUNCTION__)->subscribeAtInterval($org, $plan, $interval, $reference, $billingAnchorDate, $idempotencyKey);
+        }
+
         if ($reference !== null || $billingAnchorDate !== null) {
             if (! $this->transport instanceof SubscribeOptionsTransport) {
                 throw UnsupportedOperation::missingContract($this->transport, SubscribeOptionsTransport::class, __FUNCTION__);
@@ -247,10 +256,22 @@ class BillingManagement
      * {@see BillingRefused::errorCode()} `app_plan_unavailable`.
      *
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     *                            `interval` (since 0.8.1) moves it to the plan at that interval, such as from paying by the
+     *                            month to paying by the year; Billing refuses one the plan is not sold at with a 422. It cannot
+     *                            be combined with `reference`.
      * @throws UnsupportedOperation when `reference` is given and the transport does not implement {@see ReferencedSubscriptionTransport}
+     * @throws UnsupportedOperation when `interval` is given and the transport does not implement {@see IntervalTransport}
      */
-    public function changePlan(string $org, string $plan, ?string $idempotencyKey = null, ?string $reference = null): ChangePreview
+    public function changePlan(string $org, string $plan, ?string $idempotencyKey = null, ?string $reference = null, ?string $interval = null): ChangePreview
     {
+        if ($interval !== null) {
+            if ($reference !== null) {
+                throw new InvalidArgumentException('A referenced subscription changes plan without an interval.');
+            }
+
+            return $this->intervalTransport(__FUNCTION__)->changePlanAtInterval($org, $plan, $interval, $idempotencyKey);
+        }
+
         if ($reference !== null) {
             return $this->referencedTransport(__FUNCTION__)->changeReferencedPlan($org, $reference, $plan, $idempotencyKey);
         }
@@ -634,11 +655,19 @@ class BillingManagement
      * with a 422 (`code: seats_out_of_range`). `cancelUrl` gives the hosted page a "Back to
      * {product}" link for a customer who leaves without paying. Left out, neither is sent.
      *
-     * @throws UnsupportedOperation an idempotency key or coupon asked of a transport without the contract for it
+     * `interval` (since 0.8.1) checks the plan out at that interval, such as `year`.
+     *
+     * @throws UnsupportedOperation an idempotency key, coupon or interval asked of a transport without the contract for it
      * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
      */
-    public function createCheckoutSession(string $org, string $plan, string $returnUrl, ?string $currency = null, ?string $idempotencyKey = null, ?string $coupon = null, ?int $seats = null, ?string $cancelUrl = null): CheckoutSession
+    public function createCheckoutSession(string $org, string $plan, string $returnUrl, ?string $currency = null, ?string $idempotencyKey = null, ?string $coupon = null, ?int $seats = null, ?string $cancelUrl = null, ?string $interval = null): CheckoutSession
     {
+        if ($interval !== null) {
+            $code = $coupon !== null && trim($coupon) !== '' ? trim($coupon) : null;
+
+            return $this->intervalTransport(__FUNCTION__)->createCheckoutSessionAtInterval($org, $plan, $interval, $returnUrl, $currency, $idempotencyKey, $code, $seats, $cancelUrl);
+        }
+
         if ($seats !== null || $cancelUrl !== null) {
             if (! $this->transport instanceof HostedSessionTransport) {
                 throw UnsupportedOperation::missingContract($this->transport, HostedSessionTransport::class, __FUNCTION__);
@@ -983,6 +1012,15 @@ class BillingManagement
     {
         if (! $this->transport instanceof InvoiceTransport) {
             throw UnsupportedOperation::missingContract($this->transport, InvoiceTransport::class, $method);
+        }
+
+        return $this->transport;
+    }
+
+    private function intervalTransport(string $method): IntervalTransport
+    {
+        if (! $this->transport instanceof IntervalTransport) {
+            throw UnsupportedOperation::missingContract($this->transport, IntervalTransport::class, $method);
         }
 
         return $this->transport;

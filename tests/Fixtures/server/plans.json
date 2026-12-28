@@ -29,6 +29,13 @@
                     "currency": "EUR",
                     "tax_inclusive": false
                 },
+                "prices": [
+                    {
+                        "interval": "month",
+                        "minor": 4900,
+                        "currency": "EUR"
+                    }
+                ],
                 "tax": {
                     "status": "calculated",
                     "basis": "seller_default",

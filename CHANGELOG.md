@@ -4,11 +4,15 @@ All notable changes to `cboxdk/laravel-billing-client`. The package is 0.x: a mi
 release may change behaviour, and every such change is listed with an upgrade note.
 
 
-## [Unreleased]
+## [0.8.1] - 2026-12-28
 
-Subscriptions bought in the App Store read as such (cbox-billing ADR 0004). Nothing existing changes; a patch: `^0.8` keeps resolving.
+Subscriptions bought in the App Store read as such (cbox-billing ADR 0004), and a plan can be bought and changed at a month or a year. Nothing existing changes; a patch: `^0.8` keeps resolving.
 
 ### Added
+
+- `Plan::$prices` (`PlanPrice`: `interval`, `minor`, `currency`) lists every interval Billing sells the plan at (`GET /v1/plans` `prices[]`), and `Plan::priceAt($interval)` reads one; null for an interval it is not sold at. An older Billing sends none: `prices` is null and only the plan's own interval is known. An entry the client cannot read is malformed, never skipped.
+- `interval` on `subscribe()`, `changePlan()` and `createCheckoutSession()`, such as `year` for a plan sold by the month and by the year. Sent only when given; Billing refuses an interval the plan is not sold at with a 422. Behind a new contract, `IntervalTransport` (`subscribeAtInterval`, `changePlanAtInterval`, `createCheckoutSessionAtInterval`); the HTTP transport and the fake implement it, and a transport of your own without it gets an `UnsupportedOperation` only when an interval is named. `changePlan()` with both `reference` and `interval` is an `InvalidArgumentException`.
+- `FakeManagementTransport` sells a plan at the intervals in its `prices`, refuses another as Billing does, keeps the interval a subscription was bought or changed at (`subscriptionInterval($org)`), records it on `checkoutSessions()` when named, and lists `prices` on `GET /plans`.
 
 - `Subscription::$channel` and `SubscriptionChange::$channel`: `billing`, or `app_store` when it was bought in an iPhone app, with `isAppStore()` and the `CHANNEL_*` constants. An older Billing omits it: `billing`.
 - `Subscription::$appStore` and `SubscriptionChange::$appStore` (`AppStoreSubscription`, null when Apple never sold it): `active`, `status` (`renewing`, `expiring`, `grace_period`, `billing_retry`, `expired`, `refunded`, `revoked`), `servesBoughtPlan`, `renews`, `plan`, `productId`, `environment`, `expiresAt`, `chargedBy` (`apple`) and `manageUrl` (`https://apps.apple.com/account/subscriptions`), with `isRetrying()` and `hasEnded()`. Billing refuses change, cancel and payment calls on an App Store subscription with 409 `app_store_subscription`: send people to `manageUrl` instead.

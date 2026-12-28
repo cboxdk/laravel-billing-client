@@ -89,6 +89,26 @@ another product's plan keys. Pass a currency to `plans('USD')` (and
 `createCheckoutSession(..., currency: 'USD')`) to price the catalog — a plan not priced
 in that currency is omitted rather than shown at a fabricated rate.
 
+## Monthly and yearly prices
+
+A plan can be sold at more than one interval, such as by the month and by the year. Since 0.8.1
+each `Plan` lists them in `prices` (`PlanPrice`: `interval`, `minor`, `currency`, net), and
+`priceAt('year')` reads one; it is null for an interval the plan is not sold at. An older Billing
+sends no `prices`, and only the plan's own interval is known.
+
+Buy, change and check out at one with `interval`:
+
+```php
+BillingManager::subscribe('org_42', 'horses-3', billingAnchorDate: $trialEnds, interval: 'year');
+BillingManager::changePlan('org_42', 'horses-5', 'change-1', interval: 'month');
+BillingManager::createCheckoutSession('org_42', 'horses-3', $returnUrl, 'DKK', interval: 'year');
+```
+
+Billing refuses an interval the plan is not sold at with a 422 (`BillingRefused`). Left out, the
+plan's own interval is used, exactly as before. These calls sit on a separate contract,
+`IntervalTransport`; a transport of your own without it makes `BillingManagement` throw
+`UnsupportedOperation` when you name an interval, and nothing is sent.
+
 ## Plan features and caching the catalog
 
 Billing is the source of truth for your plans: prices, metered entitlements and features. Each

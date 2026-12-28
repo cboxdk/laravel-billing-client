@@ -1,7 +1,7 @@
 {
     "bomFormat": "CycloneDX",
     "specVersion": "1.5",
-    "serialNumber": "urn:uuid:52c94394-9df3-4185-9d17-f0028c658e66",
+    "serialNumber": "urn:uuid:b2fd9c6e-df59-46ba-888e-ce9b16e7dd00",
     "version": 1,
     "metadata": {
         "tools": [
@@ -165,11 +165,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/guzzlehttp/guzzle@8.8.1",
+            "bom-ref": "pkg:composer/guzzlehttp/guzzle@8.9.1",
             "group": "guzzlehttp",
             "name": "guzzle",
-            "version": "8.8.1",
-            "purl": "pkg:composer/guzzlehttp/guzzle@8.8.1",
+            "version": "8.9.1",
+            "purl": "pkg:composer/guzzlehttp/guzzle@8.9.1",
             "description": "Guzzle is a PHP HTTP client library",
             "licenses": [
                 {
@@ -181,11 +181,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/guzzlehttp/promises@3.2.0",
+            "bom-ref": "pkg:composer/guzzlehttp/promises@3.3.0",
             "group": "guzzlehttp",
             "name": "promises",
-            "version": "3.2.0",
-            "purl": "pkg:composer/guzzlehttp/promises@3.2.0",
+            "version": "3.3.0",
+            "purl": "pkg:composer/guzzlehttp/promises@3.3.0",
             "description": "Guzzle promises library",
             "licenses": [
                 {
@@ -197,11 +197,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/guzzlehttp/psr7@3.7.0",
+            "bom-ref": "pkg:composer/guzzlehttp/psr7@3.8.0",
             "group": "guzzlehttp",
             "name": "psr7",
-            "version": "3.7.0",
-            "purl": "pkg:composer/guzzlehttp/psr7@3.7.0",
+            "version": "3.8.0",
+            "purl": "pkg:composer/guzzlehttp/psr7@3.8.0",
             "description": "PSR-7 message implementation that also provides common utility methods",
             "licenses": [
                 {
@@ -229,11 +229,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/laravel/framework@v13.48.0",
+            "bom-ref": "pkg:composer/laravel/framework@v13.49.0",
             "group": "laravel",
             "name": "framework",
-            "version": "v13.48.0",
-            "purl": "pkg:composer/laravel/framework@v13.48.0",
+            "version": "v13.49.0",
+            "purl": "pkg:composer/laravel/framework@v13.49.0",
             "description": "The Laravel Framework.",
             "licenses": [
                 {
@@ -277,11 +277,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/league/commonmark@2.10.15",
+            "bom-ref": "pkg:composer/league/commonmark@2.11.5",
             "group": "league",
             "name": "commonmark",
-            "version": "2.10.15",
-            "purl": "pkg:composer/league/commonmark@2.10.15",
+            "version": "2.11.5",
+            "purl": "pkg:composer/league/commonmark@2.11.5",
             "description": "Highly-extensible PHP Markdown parser which fully supports the CommonMark spec and GitHub-Flavored Markdown (GFM)",
             "licenses": [
                 {
@@ -405,11 +405,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/nesbot/carbon@3.16.0",
+            "bom-ref": "pkg:composer/nesbot/carbon@3.17.0",
             "group": "nesbot",
             "name": "carbon",
-            "version": "3.16.0",
-            "purl": "pkg:composer/nesbot/carbon@3.16.0",
+            "version": "3.17.0",
+            "purl": "pkg:composer/nesbot/carbon@3.17.0",
             "description": "An API extension for DateTime that supports 281 different languages.",
             "licenses": [
                 {
@@ -435,12 +435,12 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/nette/utils@v4.1.6",
+            "bom-ref": "pkg:composer/nette/utils@v4.1.7",
             "group": "nette",
             "name": "utils",
-            "version": "v4.1.6",
-            "purl": "pkg:composer/nette/utils@v4.1.6",
-            "description": "\ud83d\udee0  Nette Utils: lightweight utilities for string & array manipulation, image handling, safe JSON encoding/decoding, validation, slug or strong password generating etc.",
+            "version": "v4.1.7",
+            "purl": "pkg:composer/nette/utils@v4.1.7",
+            "description": "\ud83d\udee0 Nette Utils: small, well-tested helpers you would otherwise write yourself. Strings and arrays with UTF-8 in mind, safe JSON, images, validators, the file system and more.",
             "licenses": [
                 {
                     "expression": "(BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only)"
@@ -1185,11 +1185,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/voku/portable-ascii@2.1.1",
+            "bom-ref": "pkg:composer/voku/portable-ascii@2.1.2",
             "group": "voku",
             "name": "portable-ascii",
-            "version": "2.1.1",
-            "purl": "pkg:composer/voku/portable-ascii@2.1.1",
+            "version": "2.1.2",
+            "purl": "pkg:composer/voku/portable-ascii@2.1.2",
             "description": "Portable ASCII library - performance optimized (ascii) string functions for php.",
             "licenses": [
                 {

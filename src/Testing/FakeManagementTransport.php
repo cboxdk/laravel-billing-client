@@ -10,6 +10,7 @@ use Cbox\Billing\Client\Contracts\CouponCheckoutTransport;
 use Cbox\Billing\Client\Contracts\HostedSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSubscriptionTransport;
+use Cbox\Billing\Client\Contracts\IntervalTransport;
 use Cbox\Billing\Client\Contracts\InvoiceTransport;
 use Cbox\Billing\Client\Contracts\ManagementTransport;
 use Cbox\Billing\Client\Contracts\MarketplaceTransport;
@@ -56,6 +57,7 @@ use Cbox\Billing\Client\ValueObjects\PayeeStatement;
 use Cbox\Billing\Client\ValueObjects\PaymentIntent;
 use Cbox\Billing\Client\ValueObjects\PaymentMethod;
 use Cbox\Billing\Client\ValueObjects\Plan;
+use Cbox\Billing\Client\ValueObjects\PlanPrice;
 use Cbox\Billing\Client\ValueObjects\PortalSession;
 use Cbox\Billing\Client\ValueObjects\PriceTax;
 use Cbox\Billing\Client\ValueObjects\PurchasedSeats;
@@ -142,7 +144,7 @@ use Illuminate\Http\Client\Request;
  * {@see requireProvisionedOrganizations()} to also refuse a subscribe or checkout for an
  * organization that was never provisioned, as the server does.
  */
-class FakeManagementTransport implements AppListTransport, BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, MarketplaceTransport, OneOffCheckoutTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ReferencedSubscriptionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
+class FakeManagementTransport implements AppListTransport, BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, IntervalTransport, InvoiceTransport, ManagementTransport, MarketplaceTransport, OneOffCheckoutTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ReferencedSubscriptionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
 {
     use InteractsWithResourceLimits;
 
@@ -252,8 +254,11 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
     /** @var array<string, list<string>> Seeded promo codes (upper-cased) and the plans each applies to; empty is every plan. */
     private array $coupons = [];
 
-    /** @var list<array{org: string, plan: string, currency: string|null, coupon: string|null, url: string}> */
+    /** @var list<array{org: string, plan: string, currency: string|null, coupon: string|null, url: string, interval?: string}> */
     private array $checkoutSessions = [];
+
+    /** @var array<string, string> the interval each subscription was bought or last changed at, when one was named */
+    private array $intervals = [];
 
     private int $intentSeq = 0;
 
@@ -498,13 +503,23 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
 
     /**
      * Every plan checkout the fake opened, oldest first, with the coupon it carried (upper-cased,
-     * as Billing stores it) — for asserting an app passed the code the customer typed.
+     * as Billing stores it) — for asserting an app passed the code the customer typed — and the
+     * `interval` when one was named.
      *
-     * @return list<array{org: string, plan: string, currency: string|null, coupon: string|null, url: string}>
+     * @return list<array{org: string, plan: string, currency: string|null, coupon: string|null, url: string, interval?: string}>
      */
     public function checkoutSessions(): array
     {
         return $this->checkoutSessions;
+    }
+
+    /**
+     * The interval `org`'s subscription was bought or last changed at with `interval`
+     * ({@see IntervalTransport}), or null when none was named: the plan's own.
+     */
+    public function subscriptionInterval(string $org): ?string
+    {
+        return $this->intervals[$org] ?? null;
     }
 
     /**
@@ -587,6 +602,21 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
     public function subscribeWith(string $org, string $plan, ?string $reference, ?DateTimeInterface $billingAnchorDate, ?string $idempotencyKey = null): SubscriptionResult
     {
         return $this->wire()->subscribeWith($org, $plan, $reference, $billingAnchorDate, $idempotencyKey);
+    }
+
+    public function subscribeAtInterval(string $org, string $plan, string $interval, ?string $reference = null, ?DateTimeInterface $billingAnchorDate = null, ?string $idempotencyKey = null): SubscriptionResult
+    {
+        return $this->wire()->subscribeAtInterval($org, $plan, $interval, $reference, $billingAnchorDate, $idempotencyKey);
+    }
+
+    public function changePlanAtInterval(string $org, string $plan, string $interval, ?string $idempotencyKey = null): ChangePreview
+    {
+        return $this->wire()->changePlanAtInterval($org, $plan, $interval, $idempotencyKey);
+    }
+
+    public function createCheckoutSessionAtInterval(string $org, string $plan, string $interval, string $returnUrl, ?string $currency = null, ?string $idempotencyKey = null, ?string $coupon = null, ?int $seats = null, ?string $cancelUrl = null): CheckoutSession
+    {
+        return $this->wire()->createCheckoutSessionAtInterval($org, $plan, $interval, $returnUrl, $currency, $idempotencyKey, $coupon, $seats, $cancelUrl);
     }
 
     public function previewChange(string $org, string $plan): ChangePreview
@@ -1466,6 +1496,10 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
             return $refused;
         }
 
+        if ($refused = $this->refuseInterval($this->plans[$key], $payload)) {
+            return $refused;
+        }
+
         $now = new DateTimeImmutable;
         $end = $now->modify('+1 month');
         // A billing anchor date, as the server takes it: after today and less than a month away
@@ -1496,6 +1530,11 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
         $this->subscriptions[$org] = $subscription;
         $this->record($org, $subscription, fresh: true);
         $plan = $this->plans[$key];
+        unset($this->intervals[$org]);
+
+        if ($this->string($payload, 'interval') !== '') {
+            $this->intervals[$org] = $this->string($payload, 'interval');
+        }
         $tax = $this->taxFor($plan->priceMinor, $org, null);
         $due = is_int($tax['total_minor'] ?? null) ? $tax['total_minor'] : $plan->priceMinor;
 
@@ -1554,6 +1593,14 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
 
         if ($target === null) {
             return FakeResponse::error(404, 'Unknown plan.');
+        }
+
+        if ($refused = $this->refuseInterval($target, $payload)) {
+            return $refused;
+        }
+
+        if ($this->string($payload, 'interval') !== '') {
+            $this->intervals[$org] = $this->string($payload, 'interval');
         }
 
         // `SubscriptionController::refuseAppChange`: into or out of an app plan only within one app.
@@ -2078,9 +2125,14 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
             }
         }
 
+        if ($refused = $this->refuseInterval($this->plans[$plan], $payload)) {
+            return $refused;
+        }
+
         $now = new DateTimeImmutable;
         $url = 'https://billing.example/checkout/'.rawurlencode($org).'/'.(++$this->sessionSeq);
         $currency = $this->string($payload, 'currency');
+        $interval = $this->string($payload, 'interval');
 
         $this->checkoutSessions[] = [
             'org' => $org,
@@ -2088,7 +2140,7 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
             'currency' => $currency === '' ? null : $currency,
             'coupon' => $code,
             'url' => $url,
-        ];
+        ] + ($interval === '' ? [] : ['interval' => $interval]);
 
         return FakeResponse::json([
             'url' => $url,
@@ -2481,7 +2533,24 @@ class FakeManagementTransport implements AppListTransport, BundleTransport, Coup
             'features' => $features,
             ...($plan->usagePrices === null ? [] : ['usage_prices' => array_map(static fn ($rate): array => $rate->toArray(), $plan->usagePrices)]),
             'price' => ['minor' => $plan->priceMinor, 'currency' => $plan->currency, 'tax_inclusive' => $plan->taxInclusive ?? false],
+            'prices' => array_map(static fn (PlanPrice $price): array => $price->toArray(), $plan->prices ?? [new PlanPrice($plan->interval, $plan->priceMinor, $plan->currency)]),
         ];
+    }
+
+    /**
+     * `SubscriptionController::atRequestedInterval`: an `interval` the plan is not sold at is a 422.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    private function refuseInterval(Plan $plan, array $payload): ?FakeResponse
+    {
+        $interval = $this->string($payload, 'interval');
+
+        if ($interval === '' || $plan->priceAt($interval) !== null) {
+            return null;
+        }
+
+        return FakeResponse::error(422, 'This plan is not sold on that interval.');
     }
 
     /**
