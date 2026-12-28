@@ -24,6 +24,9 @@ namespace Cbox\Billing\Client\ValueObjects;
  * catalog was read for: an organization, a visitor's country, or the seller's default. Show
  * {@see grossMinor()} rather than taxing `priceMinor` yourself. `null` from an older server.
  *
+ * Since 0.8.1 `prices` lists every interval the plan is sold at ({@see PlanPrice}), such as a month
+ * and a year, net in `currency`; null from an older server. {@see priceAt()} reads one.
+ *
  * The constructor is cheap, and every field after `entitlements` is optional, so a test can
  * build a plan without the newer fields.
  */
@@ -33,6 +36,7 @@ readonly class Plan
      * @param  list<Entitlement>  $entitlements
      * @param  array<string, int|string|bool|null>  $features
      * @param  array<string, UsagePrice>|null  $usagePrices  Null when absent from the server; an absent meter is never a free rate.
+     * @param  list<PlanPrice>|null  $prices  Null when absent from the server.
      */
     public function __construct(
         public string $key,
@@ -46,7 +50,27 @@ readonly class Plan
         public ?bool $taxInclusive = null,
         public ?PriceTax $tax = null,
         public ?array $usagePrices = null,
+        public ?array $prices = null,
     ) {}
+
+    /**
+     * The net price in minor units at `$interval` (`month`, `year`), in the plan's currency; null when
+     * the plan is not sold at it. Without `prices` (an older server) only the plan's own interval is known.
+     */
+    public function priceAt(string $interval): ?int
+    {
+        if ($this->prices === null) {
+            return $interval === $this->interval ? $this->priceMinor : null;
+        }
+
+        foreach ($this->prices as $price) {
+            if ($price->interval === $interval && strcasecmp($price->currency, $this->currency) === 0) {
+                return $price->minor;
+            }
+        }
+
+        return null;
+    }
 
     /** What the buyer pays, tax included; null when the tax is not known (pending, unavailable, an older server). */
     public function grossMinor(): ?int

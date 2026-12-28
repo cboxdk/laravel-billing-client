@@ -10,6 +10,7 @@ use Cbox\Billing\Client\Contracts\CouponCheckoutTransport;
 use Cbox\Billing\Client\Contracts\HostedSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSubscriptionTransport;
+use Cbox\Billing\Client\Contracts\IntervalTransport;
 use Cbox\Billing\Client\Contracts\InvoiceTransport;
 use Cbox\Billing\Client\Contracts\ManagementTransport;
 use Cbox\Billing\Client\Contracts\MarketplaceTransport;
@@ -58,6 +59,7 @@ use Cbox\Billing\Client\ValueObjects\PayeeStatement;
 use Cbox\Billing\Client\ValueObjects\PaymentIntent;
 use Cbox\Billing\Client\ValueObjects\PaymentMethod;
 use Cbox\Billing\Client\ValueObjects\Plan;
+use Cbox\Billing\Client\ValueObjects\PlanPrice;
 use Cbox\Billing\Client\ValueObjects\PortalSession;
 use Cbox\Billing\Client\ValueObjects\PreviewLine;
 use Cbox\Billing\Client\ValueObjects\PurchasedSeats;
@@ -94,7 +96,7 @@ use Throwable;
  * value pulled off the wire is validated and cast explicitly; a missing or wrong-typed
  * required field is a malformed response, not a silent default.
  */
-class HttpManagementTransport implements AppListTransport, BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, InvoiceTransport, ManagementTransport, MarketplaceTransport, OneOffCheckoutTransport, OneOffQuoteTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ReferencedSubscriptionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
+class HttpManagementTransport implements AppListTransport, BundleTransport, CouponCheckoutTransport, HostedSessionTransport, IdempotentSessionTransport, IdempotentSubscriptionTransport, IntervalTransport, InvoiceTransport, ManagementTransport, MarketplaceTransport, OneOffCheckoutTransport, OneOffQuoteTransport, OrganizationProfileTransport, OrganizationReadTransport, PlanChangeSessionTransport, PortalSectionTransport, ReferencedSubscriptionTransport, ResourceLimitTransport, SeatTransport, SubscribeOptionsTransport, SubscriptionTransport, TaxedPlanTransport, UsageEventTransport
 {
     public function __construct(
         private readonly HttpFactory $http,
@@ -238,6 +240,26 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
 
     public function subscribeWith(string $org, string $plan, ?string $reference, ?DateTimeInterface $billingAnchorDate, ?string $idempotencyKey = null): SubscriptionResult
     {
+        return $this->openSubscription($org, $plan, $reference, $billingAnchorDate, $idempotencyKey, null);
+    }
+
+    public function subscribeAtInterval(string $org, string $plan, string $interval, ?string $reference = null, ?DateTimeInterface $billingAnchorDate = null, ?string $idempotencyKey = null): SubscriptionResult
+    {
+        return $this->openSubscription($org, $plan, $reference, $billingAnchorDate, $idempotencyKey, self::interval($interval));
+    }
+
+    /** A non-empty interval, such as `month` or `year`. */
+    private static function interval(string $interval): string
+    {
+        if (trim($interval) === '') {
+            throw new InvalidArgumentException('An interval such as month or year is required.');
+        }
+
+        return trim($interval);
+    }
+
+    private function openSubscription(string $org, string $plan, ?string $reference, ?DateTimeInterface $billingAnchorDate, ?string $idempotencyKey, ?string $interval): SubscriptionResult
+    {
         if ($idempotencyKey !== null && ($idempotencyKey === '' || strlen($idempotencyKey) > 190)) {
             throw new InvalidArgumentException('Idempotency key must contain 1–190 bytes.');
         }
@@ -245,7 +267,8 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
         // Only what was asked for is sent, so a plain subscribe sends what it always has.
         $payload = ['org' => $org, 'plan' => $plan]
             + ($reference === null ? [] : ['reference' => $reference])
-            + ($billingAnchorDate === null ? [] : ['billing_anchor_date' => DateTimeImmutable::createFromInterface($billingAnchorDate)->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d')]);
+            + ($billingAnchorDate === null ? [] : ['billing_anchor_date' => DateTimeImmutable::createFromInterface($billingAnchorDate)->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d')])
+            + ($interval === null ? [] : ['interval' => $interval]);
 
         $body = $this->postWithHeaders('/subscriptions', $payload, $idempotencyKey === null ? [] : ['Idempotency-Key' => $idempotencyKey]);
 
@@ -323,9 +346,24 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
      */
     public function changePlan(string $org, string $plan, ?string $idempotencyKey = null): ChangePreview
     {
+        return $this->change($org, ['plan' => $plan], $idempotencyKey);
+    }
+
+    public function changePlanAtInterval(string $org, string $plan, string $interval, ?string $idempotencyKey = null): ChangePreview
+    {
+        if ($idempotencyKey !== null && ($idempotencyKey === '' || strlen($idempotencyKey) > 190)) {
+            throw new InvalidArgumentException('Idempotency key must contain 1–190 bytes.');
+        }
+
+        return $this->change($org, ['plan' => $plan, 'interval' => self::interval($interval)], $idempotencyKey);
+    }
+
+    /** @param  array<string, string>  $payload */
+    private function change(string $org, array $payload, ?string $idempotencyKey): ChangePreview
+    {
         $path = '/subscriptions/'.rawurlencode($org).'/change';
 
-        return $this->toChangePreview($this->postWithHeaders($path, ['plan' => $plan], $idempotencyKey === null ? [] : ['Idempotency-Key' => $idempotencyKey]), $path);
+        return $this->toChangePreview($this->postWithHeaders($path, $payload, $idempotencyKey === null ? [] : ['Idempotency-Key' => $idempotencyKey]), $path);
     }
 
     /**
@@ -928,6 +966,16 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
 
     public function createCheckoutSession(string $org, string $plan, string $returnUrl, ?string $currency = null, ?string $idempotencyKey = null, ?string $coupon = null, ?int $seats = null, ?string $cancelUrl = null): CheckoutSession
     {
+        return $this->checkout($org, $plan, null, $returnUrl, $currency, $idempotencyKey, $coupon, $seats, $cancelUrl);
+    }
+
+    public function createCheckoutSessionAtInterval(string $org, string $plan, string $interval, string $returnUrl, ?string $currency = null, ?string $idempotencyKey = null, ?string $coupon = null, ?int $seats = null, ?string $cancelUrl = null): CheckoutSession
+    {
+        return $this->checkout($org, $plan, self::interval($interval), $returnUrl, $currency, $idempotencyKey, $coupon, $seats, $cancelUrl);
+    }
+
+    private function checkout(string $org, string $plan, ?string $interval, string $returnUrl, ?string $currency, ?string $idempotencyKey, ?string $coupon, ?int $seats, ?string $cancelUrl): CheckoutSession
+    {
         $path = '/checkout-sessions';
 
         if ($seats !== null && $seats < 1) {
@@ -953,6 +1001,10 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
 
         if ($cancelUrl !== null) {
             $payload['cancel_url'] = $cancelUrl;
+        }
+
+        if ($interval !== null) {
+            $payload['interval'] = $interval;
         }
 
         $body = $this->postWithHeaders($path, $payload, $this->sessionHeaders($idempotencyKey));
@@ -1197,7 +1249,38 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
             taxInclusive: is_bool($price['tax_inclusive'] ?? null) ? $price['tax_inclusive'] : null,
             tax: TaxPayload::priceTax($raw['tax'] ?? null),
             usagePrices: $this->toUsagePrices($raw['usage_prices'] ?? null, $currency),
+            prices: $this->toPlanPrices($raw['prices'] ?? null),
         );
+    }
+
+    /**
+     * Every interval the plan is sold at (`prices[]`, since 0.8.1); null when the server sends none.
+     * An entry this client cannot read is malformed, not skipped: a missing year price would
+     * read as "not sold by the year".
+     *
+     * @return list<PlanPrice>|null
+     */
+    private function toPlanPrices(mixed $raw): ?array
+    {
+        if (! is_array($raw)) {
+            return null;
+        }
+
+        $prices = [];
+
+        foreach ($raw as $entry) {
+            $minor = is_array($entry) ? ($entry['minor'] ?? null) : null;
+            $interval = is_array($entry) ? ($entry['interval'] ?? null) : null;
+            $currency = is_array($entry) ? ($entry['currency'] ?? null) : null;
+
+            if (! is_int($minor) || $minor < 0 || ! is_string($interval) || $interval === '' || ! is_string($currency) || preg_match('/^[A-Za-z]{3}$/D', $currency) !== 1) {
+                throw TransportException::malformed('/plans', 'invalid entry in prices');
+            }
+
+            $prices[] = new PlanPrice($interval, $minor, strtoupper($currency));
+        }
+
+        return $prices;
     }
 
     /** @return array<string, UsagePrice>|null */
