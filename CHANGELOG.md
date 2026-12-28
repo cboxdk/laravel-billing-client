@@ -4,6 +4,17 @@ All notable changes to `cboxdk/laravel-billing-client`. The package is 0.x: a mi
 release may change behaviour, and every such change is listed with an upgrade note.
 
 
+## [0.8.2] - 2026-12-28
+
+One enrollment per organization and product (cbox-billing ADR 0006). Nothing existing changes; a patch: `^0.8` keeps resolving. Needs a Billing with ADR 0006 (cbox-billing #588).
+
+### Added
+
+- `enroll($service, $org, $subject, $name, $email)`: `POST /v1/access/services/{service}/enroll` with the product's runtime token, when a person creates the stable, family or household. Returns `Enrollment` (`enrolled`, `reason`); when not enrolled, `reason` names the mode the person must pass (`waitlist`, `invite_only`). Under an open policy Billing also creates the customer. A product in Billing's `enrollment_required` can subscribe only enrolled organizations: `subscribe()` then refuses with 409 `not_enrolled` (`BillingRefused::errorCode()`).
+- `leave($service, $org, $subject)`: `POST /v1/access/services/{service}/leave` when the person deletes it; Billing refuses while a subscription to the product serves. False when it was not enrolled.
+- Behind a new contract, `EnrollmentTransport`; the HTTP transport and `FakeManagementTransport` implement it, a transport of your own without it gets an `UnsupportedOperation`. The fake keeps enrollments (`isEnrolled()`, `withEnrollment()`) and answers a non-open policy with `withEnrollmentMode($service, 'waitlist')`.
+- Billing announces both as the webhooks `product.enrolled` and `product.left` (`enrollment_id`, `product`, `organization_id`, `cbox_org_id`, `subject`, `occurred_at`).
+
 ## [0.8.1] - 2026-12-28
 
 Subscriptions bought in the App Store read as such (cbox-billing ADR 0004), and a plan can be bought and changed at a month or a year. Nothing existing changes; a patch: `^0.8` keeps resolving.

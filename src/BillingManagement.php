@@ -7,6 +7,7 @@ namespace Cbox\Billing\Client;
 use Cbox\Billing\Client\Contracts\AppListTransport;
 use Cbox\Billing\Client\Contracts\BundleTransport;
 use Cbox\Billing\Client\Contracts\CouponCheckoutTransport;
+use Cbox\Billing\Client\Contracts\EnrollmentTransport;
 use Cbox\Billing\Client\Contracts\HostedSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSessionTransport;
 use Cbox\Billing\Client\Contracts\IdempotentSubscriptionTransport;
@@ -35,6 +36,7 @@ use Cbox\Billing\Client\Exceptions\UnsupportedOperation;
 use Cbox\Billing\Client\ValueObjects\CancelPreview;
 use Cbox\Billing\Client\ValueObjects\ChangePreview;
 use Cbox\Billing\Client\ValueObjects\CheckoutSession;
+use Cbox\Billing\Client\ValueObjects\Enrollment;
 use Cbox\Billing\Client\ValueObjects\Invoice;
 use Cbox\Billing\Client\ValueObjects\InvoiceRefundResult;
 use Cbox\Billing\Client\ValueObjects\IssuedInvoice;
@@ -230,6 +232,33 @@ class BillingManagement
         }
 
         return $this->transport->subscribe($org, $plan);
+    }
+
+    /**
+     * Enroll `$org` in `$service` for the person whose act it is (cbox-billing ADR 0006): call it
+     * when a person creates the stable, family or household, or presses Start. Under an open policy
+     * the organization is enrolled and Billing creates the customer when it has none; otherwise
+     * `enrolled` is false and `reason` names the mode. Asking again is harmless. A product in
+     * Billing's `enrollment_required` can subscribe only enrolled organizations.
+     *
+     * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when the transport does not implement {@see EnrollmentTransport}
+     */
+    public function enroll(string $service, string $org, string $subject, string $name, string $email): Enrollment
+    {
+        return $this->enrollmentTransport(__FUNCTION__)->enroll($service, $org, $subject, $name, $email);
+    }
+
+    /**
+     * Take `$org` out of `$service` when the person deletes it (ADR 0006). Billing refuses while a
+     * subscription to the product still serves: cancel it first. False when it was not enrolled.
+     *
+     * @throws TransportException a BillingRefused when billing says no, a BillingUnavailable when it cannot answer
+     * @throws UnsupportedOperation when the transport does not implement {@see EnrollmentTransport}
+     */
+    public function leave(string $service, string $org, string $subject): bool
+    {
+        return $this->enrollmentTransport(__FUNCTION__)->leave($service, $org, $subject);
     }
 
     /**
@@ -1021,6 +1050,15 @@ class BillingManagement
     {
         if (! $this->transport instanceof IntervalTransport) {
             throw UnsupportedOperation::missingContract($this->transport, IntervalTransport::class, $method);
+        }
+
+        return $this->transport;
+    }
+
+    private function enrollmentTransport(string $method): EnrollmentTransport
+    {
+        if (! $this->transport instanceof EnrollmentTransport) {
+            throw UnsupportedOperation::missingContract($this->transport, EnrollmentTransport::class, $method);
         }
 
         return $this->transport;
