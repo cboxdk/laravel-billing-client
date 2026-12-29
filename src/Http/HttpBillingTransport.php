@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cbox\Billing\Client\Http;
 
+use Cbox\Billing\Client\Contracts\BearerToken;
 use Cbox\Billing\Client\Contracts\BillingTransport;
 use Cbox\Billing\Client\Contracts\FeatureReader;
 use Cbox\Billing\Client\Contracts\FeatureTransport;
@@ -43,7 +44,7 @@ class HttpBillingTransport implements BillingTransport, FeatureReader, FeatureTr
     public function __construct(
         private readonly HttpFactory $http,
         private readonly string $baseUrl,
-        private readonly string $token,
+        private readonly string|BearerToken $token,
         private readonly int $timeout = 5,
         private readonly int $connectTimeout = 2,
         private readonly ?int $leaseTimeout = null,
@@ -212,7 +213,7 @@ class HttpBillingTransport implements BillingTransport, FeatureReader, FeatureTr
         return $this->http
             ->asJson()
             ->acceptJson()
-            ->withToken($this->token)
+            ->withToken($this->bearer())
             ->withoutRedirecting()
             ->connectTimeout(max(1, min($this->connectTimeout, $timeout)))
             ->timeout($timeout);
@@ -295,5 +296,10 @@ class HttpBillingTransport implements BillingTransport, FeatureReader, FeatureTr
     private function url(string $path): string
     {
         return rtrim($this->baseUrl, '/').'/'.ltrim($path, '/');
+    }
+
+    private function bearer(): string
+    {
+        return $this->token instanceof BearerToken ? $this->token->token() : $this->token;
     }
 }

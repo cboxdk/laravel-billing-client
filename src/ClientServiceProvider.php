@@ -11,6 +11,7 @@ use Cbox\Billing\Client\Console\ReportUsageCommand;
 use Cbox\Billing\Client\Console\SweepReservationsCommand;
 use Cbox\Billing\Client\Console\SyncDefinitionsCommand;
 use Cbox\Billing\Client\Contracts\AllowanceSnapshots;
+use Cbox\Billing\Client\Contracts\BearerToken;
 use Cbox\Billing\Client\Contracts\BillingSignals;
 use Cbox\Billing\Client\Contracts\BillingTransport;
 use Cbox\Billing\Client\Contracts\DefinitionTransport;
@@ -24,6 +25,7 @@ use Cbox\Billing\Client\Contracts\SponsoredCapacityTransport;
 use Cbox\Billing\Client\Contracts\UsageBuffer;
 use Cbox\Billing\Client\Enums\FailurePolicy;
 use Cbox\Billing\Client\Http\ApiUrl;
+use Cbox\Billing\Client\Http\CboxIdMachineToken;
 use Cbox\Billing\Client\Http\HttpBillingTransport;
 use Cbox\Billing\Client\Http\HttpDefinitionTransport;
 use Cbox\Billing\Client\Http\HttpManagementTransport;
@@ -75,7 +77,7 @@ class ClientServiceProvider extends ServiceProvider
             return new HttpSponsoredCapacityTransport(
                 $app->make(HttpFactory::class),
                 self::apiUrl($config),
-                self::stringConfig($config, 'billing-client.api_token', ''),
+                self::apiToken($app, $config),
                 self::intConfig($config, 'billing-client.timeout', 5),
                 self::intConfig($config, 'billing-client.connect_timeout', 2),
             );
@@ -152,7 +154,7 @@ class ClientServiceProvider extends ServiceProvider
             return new HttpServiceAccessTransport(
                 $app->make(HttpFactory::class),
                 self::serviceAccessUrl($config),
-                self::nullableStringConfig($config, 'billing-client.service_access.token') ?? self::stringConfig($config, 'billing-client.api_token', ''),
+                self::nullableStringConfig($config, 'billing-client.service_access.token') ?? self::apiToken($app, $config),
                 self::intConfig($config, 'billing-client.timeout', 5),
                 self::intConfig($config, 'billing-client.connect_timeout', 2),
             );
@@ -234,7 +236,7 @@ class ClientServiceProvider extends ServiceProvider
             return new HttpBillingTransport(
                 $app->make(HttpFactory::class),
                 self::apiUrl($config),
-                self::stringConfig($config, 'billing-client.api_token', ''),
+                self::apiToken($app, $config),
                 self::intConfig($config, 'billing-client.timeout', 5),
                 self::intConfig($config, 'billing-client.connect_timeout', 2),
                 self::intConfig($config, 'billing-client.lease_timeout', 2),
@@ -311,7 +313,7 @@ class ClientServiceProvider extends ServiceProvider
             return new HttpManagementTransport(
                 $app->make(HttpFactory::class),
                 self::apiUrl($config),
-                self::stringConfig($config, 'billing-client.api_token', ''),
+                self::apiToken($app, $config),
                 self::intConfig($config, 'billing-client.timeout', 5),
                 self::intConfig($config, 'billing-client.connect_timeout', 2),
             );
@@ -401,6 +403,32 @@ class ClientServiceProvider extends ServiceProvider
         $store = $config->get('billing-client.cache_store');
 
         return is_string($store) && $store !== '' ? $store : null;
+    }
+
+    /**
+     * The bearer the API transports send: the product's Cbox ID machine token when `cbox_id_resource`
+     * is set and laravel-id-client is installed (cbox-billing ADR 0007), otherwise `api_token`.
+     */
+    private static function apiToken(Application $app, Config $config): string|BearerToken
+    {
+        $resource = self::nullableStringConfig($config, 'billing-client.cbox_id_resource');
+        $identity = 'Cbox\Id\Client\IdentityClient';
+
+        if ($resource === null || ! class_exists($identity)) {
+            return self::stringConfig($config, 'billing-client.api_token', '');
+        }
+
+        return new CboxIdMachineToken(
+            static function (array $scopes, string $resource) use ($app, $identity): string {
+                $client = $app->make($identity);
+                $token = is_object($client) && method_exists($client, 'machineToken') ? $client->machineToken($scopes, $resource) : null;
+
+                return is_string($token) ? $token : '';
+            },
+            $resource,
+            self::cache($app, $config),
+            self::stringConfig($config, 'billing-client.prefix', 'cbox-billing-client').':cbox-id-token:'.sha1($resource),
+        );
     }
 
     /** The versioned API base every transport appends its paths to; see {@see ApiUrl}. */
