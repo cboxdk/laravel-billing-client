@@ -29,6 +29,10 @@ return [
 
     'api_token' => env('BILLING_CLIENT_API_TOKEN'),
 
+    // Billing's API resource in Cbox ID (cbox-billing ADR 0007), e.g. https://app.cboxbilling.com/api/v1. When set, the
+    // product calls Billing with its own Cbox ID machine token (laravel-id-client's machineToken) instead of api_token.
+    'cbox_id_resource' => env('BILLING_CLIENT_CBOX_ID_RESOURCE'),
+
     // Product-bound publisher credential with definitions:write only; no customer grants.
     'definition_token' => env('BILLING_CLIENT_DEFINITION_TOKEN'),
 

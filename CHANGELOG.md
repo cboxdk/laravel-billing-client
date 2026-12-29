@@ -4,6 +4,15 @@ All notable changes to `cboxdk/laravel-billing-client`. The package is 0.x: a mi
 release may change behaviour, and every such change is listed with an upgrade note.
 
 
+## [0.8.3] - 2026-12-29
+
+A product can call Billing with its own Cbox ID machine token instead of a Billing token (cbox-billing ADR 0007). Nothing existing changes; a patch: `^0.8` keeps resolving. Needs a Billing with ADR 0007 (cbox-billing #595) and a Cbox ID client registered for `billing:api`.
+
+### Added
+
+- `cbox_id_resource` (`BILLING_CLIENT_CBOX_ID_RESOURCE`, e.g. `https://app.cboxbilling.com/api/v1`): when set and `cboxdk/laravel-id-client` is installed, the API transports send a `billing:api` machine token for that resource (`IdentityClient::machineToken`) instead of `api_token`. The token is kept in the cache until a minute before it expires; when Cbox ID cannot mint one, the call fails as `BillingUnavailable`, so the failure policy decides as for any outage. `definition_token` is unchanged.
+- `Contracts\BearerToken` and `Http\CboxIdMachineToken`: the four API transports accept `string|BearerToken` as their token.
+
 ## [0.8.2] - 2026-12-28
 
 One enrollment per organization and product (cbox-billing ADR 0006). Nothing existing changes; a patch: `^0.8` keeps resolving. Needs a Billing with ADR 0006 (cbox-billing #588).

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cbox\Billing\Client\Http;
 
+use Cbox\Billing\Client\Contracts\BearerToken;
 use Cbox\Billing\Client\Contracts\ServiceAccessTransport;
 use Cbox\Billing\Client\Exceptions\BillingRefused;
 use Cbox\Billing\Client\Exceptions\TransportException;
@@ -22,7 +23,7 @@ class HttpServiceAccessTransport implements ServiceAccessTransport
     public function __construct(
         private readonly HttpFactory $http,
         private readonly string $baseUrl,
-        private readonly string $token,
+        private readonly string|BearerToken $token,
         private readonly int $timeout = 5,
         private readonly int $connectTimeout = 2,
     ) {}
@@ -36,7 +37,7 @@ class HttpServiceAccessTransport implements ServiceAccessTransport
         }
 
         try {
-            $response = $this->http->asJson()->acceptJson()->withToken($this->token)->withoutRedirecting()
+            $response = $this->http->asJson()->acceptJson()->withToken($this->bearer())->withoutRedirecting()
                 ->connectTimeout(max(1, min($this->connectTimeout, $this->timeout)))->timeout(max(1, $this->timeout))
                 ->post(rtrim($this->baseUrl, '/').$path, array_filter(
                     ['subject' => $subject, 'organization' => $organization],
@@ -71,5 +72,10 @@ class HttpServiceAccessTransport implements ServiceAccessTransport
         $scheme = $parts['scheme'] ?? '';
 
         return $scheme === 'https' || ($scheme === 'http' && in_array($parts['host'], ['localhost', '127.0.0.1', '[::1]'], true));
+    }
+
+    private function bearer(): string
+    {
+        return $this->token instanceof BearerToken ? $this->token->token() : $this->token;
     }
 }

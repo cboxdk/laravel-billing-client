@@ -1,7 +1,7 @@
 {
     "bomFormat": "CycloneDX",
     "specVersion": "1.5",
-    "serialNumber": "urn:uuid:b2fd9c6e-df59-46ba-888e-ce9b16e7dd00",
+    "serialNumber": "urn:uuid:4e3c9464-b628-49fa-b8e5-bbff009cda38",
     "version": 1,
     "metadata": {
         "tools": [
@@ -117,11 +117,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/egulias/email-validator@4.0.5",
+            "bom-ref": "pkg:composer/egulias/email-validator@4.0.7",
             "group": "egulias",
             "name": "email-validator",
-            "version": "4.0.5",
-            "purl": "pkg:composer/egulias/email-validator@4.0.5",
+            "version": "4.0.7",
+            "purl": "pkg:composer/egulias/email-validator@4.0.7",
             "description": "A library for validating emails against several RFCs",
             "licenses": [
                 {
@@ -277,11 +277,11 @@
         },
         {
             "type": "library",
-            "bom-ref": "pkg:composer/league/commonmark@2.11.5",
+            "bom-ref": "pkg:composer/league/commonmark@2.12.1",
             "group": "league",
             "name": "commonmark",
-            "version": "2.11.5",
-            "purl": "pkg:composer/league/commonmark@2.11.5",
+            "version": "2.12.1",
+            "purl": "pkg:composer/league/commonmark@2.12.1",
             "description": "Highly-extensible PHP Markdown parser which fully supports the CommonMark spec and GitHub-Flavored Markdown (GFM)",
             "licenses": [
                 {

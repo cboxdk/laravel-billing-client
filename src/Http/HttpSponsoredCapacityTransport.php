@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cbox\Billing\Client\Http;
 
+use Cbox\Billing\Client\Contracts\BearerToken;
 use Cbox\Billing\Client\Contracts\SponsoredCapacityTransport;
 use Cbox\Billing\Client\Exceptions\BillingRefused;
 use Cbox\Billing\Client\Exceptions\TransportException;
@@ -16,7 +17,7 @@ use InvalidArgumentException;
 /** No automatic retries, redirects, cached grants, lease TTLs or fail-open policy. */
 readonly class HttpSponsoredCapacityTransport implements SponsoredCapacityTransport
 {
-    public function __construct(private Factory $http, private string $baseUrl, private string $token, private int $timeout = 5, private int $connectTimeout = 2) {}
+    public function __construct(private Factory $http, private string $baseUrl, private string|BearerToken $token, private int $timeout = 5, private int $connectTimeout = 2) {}
 
     public function reserve(string $agreement, string $claim, string $org, string $allocation, int $amount): CapacityClaim
     {
@@ -123,7 +124,7 @@ readonly class HttpSponsoredCapacityTransport implements SponsoredCapacityTransp
             throw new BillingRefused('Sponsored capacity requires a Billing API URL and provider-bound token.');
         }
         try {
-            $response = $this->http->acceptJson()->withToken($this->token)->withoutRedirecting()
+            $response = $this->http->acceptJson()->withToken($this->bearer())->withoutRedirecting()
                 ->connectTimeout(max(1, min($this->connectTimeout, $this->timeout)))->timeout(max(1, $this->timeout))
                 ->send($method, rtrim($this->baseUrl, '/').$path, $body === [] ? [] : ['json' => $body]);
         } catch (ConnectionException $exception) {
@@ -160,5 +161,10 @@ readonly class HttpSponsoredCapacityTransport implements SponsoredCapacityTransp
         if ($amount < ($allowZero ? 0 : 1) || $amount > CapacityAllocation::MAX_AMOUNT) {
             throw new InvalidArgumentException('Capacity amount is outside the safe integer range.');
         }
+    }
+
+    private function bearer(): string
+    {
+        return $this->token instanceof BearerToken ? $this->token->token() : $this->token;
     }
 }

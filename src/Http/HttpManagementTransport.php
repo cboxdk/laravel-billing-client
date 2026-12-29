@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cbox\Billing\Client\Http;
 
 use Cbox\Billing\Client\Contracts\AppListTransport;
+use Cbox\Billing\Client\Contracts\BearerToken;
 use Cbox\Billing\Client\Contracts\BundleTransport;
 use Cbox\Billing\Client\Contracts\CouponCheckoutTransport;
 use Cbox\Billing\Client\Contracts\EnrollmentTransport;
@@ -103,7 +104,7 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
     public function __construct(
         private readonly HttpFactory $http,
         private readonly string $baseUrl,
-        private readonly string $token,
+        private readonly string|BearerToken $token,
         private readonly int $timeout = 5,
         private readonly int $connectTimeout = 2,
     ) {}
@@ -1689,7 +1690,7 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
         return $this->http
             ->asJson()
             ->acceptJson()
-            ->withToken($this->token)
+            ->withToken($this->bearer())
             ->connectTimeout(max(1, min($this->connectTimeout, $this->timeout)))
             ->timeout(max(1, $this->timeout));
     }
@@ -1799,5 +1800,10 @@ class HttpManagementTransport implements AppListTransport, BundleTransport, Coup
     private function url(string $path): string
     {
         return rtrim($this->baseUrl, '/').'/'.ltrim($path, '/');
+    }
+
+    private function bearer(): string
+    {
+        return $this->token instanceof BearerToken ? $this->token->token() : $this->token;
     }
 }
