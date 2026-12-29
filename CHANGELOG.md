@@ -4,6 +4,18 @@ All notable changes to `cboxdk/laravel-billing-client`. The package is 0.x: a mi
 release may change behaviour, and every such change is listed with an upgrade note.
 
 
+## [0.8.4] - 2026-12-29
+
+An app's own calls to Billing send the same bearer as the client. A patch: `^0.8` keeps resolving.
+
+### Added
+
+- The container binds `Contracts\BearerToken` to the configured credential: the Cbox ID machine token when `cbox_id_resource` is set (one instance, so one cached token), otherwise `api_token` as `Http\StaticBearerToken`. Use `app(BearerToken::class)->token()` for a call the client does not make, and `->configured()` to ask whether Billing is set up instead of reading `api_token`.
+
+### Changed
+
+- `BearerToken` gains `configured(): bool`. It came in 0.8.3 an hour earlier; a host's own implementation must add it.
+
 ## [0.8.3] - 2026-12-29
 
 A product can call Billing with its own Cbox ID machine token instead of a Billing token (cbox-billing ADR 0007). Nothing existing changes; a patch: `^0.8` keeps resolving. Needs a Billing with ADR 0007 (cbox-billing #595) and a Cbox ID client registered for `billing:api`.
