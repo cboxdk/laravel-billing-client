@@ -72,8 +72,9 @@ class ClientServiceProvider extends ServiceProvider
     {
         $this->mergeConfigFrom(__DIR__.'/../config/billing-client.php', 'billing-client');
 
-        // The bearer the client sends, for an app's own calls to Billing too; one instance keeps one cached token.
-        $this->app->singleton(BearerToken::class, static function (Application $app): BearerToken {
+        // The bearer the client sends, for an app's own calls to Billing too. Read from config on every resolve; the
+        // machine token itself is kept in the cache store, so every instance shares one.
+        $this->app->bind(BearerToken::class, static function (Application $app): BearerToken {
             $token = self::apiToken($app, $app->make(Config::class));
 
             return $token instanceof BearerToken ? $token : new StaticBearerToken($token);

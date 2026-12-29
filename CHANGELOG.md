@@ -10,7 +10,7 @@ An app's own calls to Billing send the same bearer as the client. A patch: `^0.8
 
 ### Added
 
-- The container binds `Contracts\BearerToken` to the configured credential: the Cbox ID machine token when `cbox_id_resource` is set (one instance, so one cached token), otherwise `api_token` as `Http\StaticBearerToken`. Use `app(BearerToken::class)->token()` for a call the client does not make, and `->configured()` to ask whether Billing is set up instead of reading `api_token`.
+- The container binds `Contracts\BearerToken` to the configured credential: the Cbox ID machine token when `cbox_id_resource` is set, otherwise `api_token` as `Http\StaticBearerToken`. Use `app(BearerToken::class)->token()` for a call the client does not make, and `->configured()` to ask whether Billing is set up instead of reading `api_token`.
 
 ### Changed
 

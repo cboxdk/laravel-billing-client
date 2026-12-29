@@ -71,11 +71,9 @@ it('reports Billing unavailable, not refused, when Cbox ID cannot mint a token',
 
 it('binds the configured bearer so an app sends the same one as the client', function (): void {
     config(['billing-client.api_token' => 'cbl_runtime', 'billing-client.cbox_id_resource' => null]);
-    app()->forgetInstance(BearerToken::class);
     expect(app(BearerToken::class)->token())->toBe('cbl_runtime')
         ->and(app(BearerToken::class)->configured())->toBeTrue();
 
     config(['billing-client.api_token' => null]);
-    app()->forgetInstance(BearerToken::class);
     expect(app(BearerToken::class)->configured())->toBeFalse();
 });
