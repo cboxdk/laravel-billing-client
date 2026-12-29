@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Cbox\Billing\Client\Contracts\BearerToken;
 use Cbox\Billing\Client\Exceptions\BillingUnavailable;
 use Cbox\Billing\Client\Http\CboxIdMachineToken;
 use Cbox\Billing\Client\Http\HttpManagementTransport;
@@ -66,4 +67,13 @@ it('reports Billing unavailable, not refused, when Cbox ID cannot mint a token',
 
     expect(fn () => $transport->plans())->toThrow(BillingUnavailable::class);
     Http::assertNothingSent();
+});
+
+it('binds the configured bearer so an app sends the same one as the client', function (): void {
+    config(['billing-client.api_token' => 'cbl_runtime', 'billing-client.cbox_id_resource' => null]);
+    expect(app(BearerToken::class)->token())->toBe('cbl_runtime')
+        ->and(app(BearerToken::class)->configured())->toBeTrue();
+
+    config(['billing-client.api_token' => null]);
+    expect(app(BearerToken::class)->configured())->toBeFalse();
 });

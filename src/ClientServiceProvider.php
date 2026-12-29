@@ -31,6 +31,7 @@ use Cbox\Billing\Client\Http\HttpDefinitionTransport;
 use Cbox\Billing\Client\Http\HttpManagementTransport;
 use Cbox\Billing\Client\Http\HttpServiceAccessTransport;
 use Cbox\Billing\Client\Http\HttpSponsoredCapacityTransport;
+use Cbox\Billing\Client\Http\StaticBearerToken;
 use Cbox\Billing\Client\Jobs\RefillLease;
 use Cbox\Billing\Client\Kept\CacheKeptAnswers;
 use Cbox\Billing\Client\Kept\CurrentRequest;
@@ -70,6 +71,14 @@ class ClientServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__.'/../config/billing-client.php', 'billing-client');
+
+        // The bearer the client sends, for an app's own calls to Billing too. Read from config on every resolve; the
+        // machine token itself is kept in the cache store, so every instance shares one.
+        $this->app->bind(BearerToken::class, static function (Application $app): BearerToken {
+            $token = self::apiToken($app, $app->make(Config::class));
+
+            return $token instanceof BearerToken ? $token : new StaticBearerToken($token);
+        });
 
         $this->app->singleton(SponsoredCapacityTransport::class, static function (Application $app): HttpSponsoredCapacityTransport {
             $config = $app->make(Config::class);

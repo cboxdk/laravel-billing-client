@@ -34,6 +34,11 @@ final readonly class CboxIdMachineToken implements BearerToken
         private string $key,
     ) {}
 
+    public function configured(): bool
+    {
+        return true;
+    }
+
     public function token(): string
     {
         $kept = $this->cache->get($this->key);
