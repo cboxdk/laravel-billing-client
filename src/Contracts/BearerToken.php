@@ -7,7 +7,7 @@ namespace Cbox\Billing\Client\Contracts;
 use Cbox\Billing\Client\Http\CboxIdMachineToken;
 
 /**
- * The bearer a transport sends, asked for on every call (since 0.9.0). A fixed API token is a plain
+ * The bearer a transport sends, asked for on every call (since 0.8.3). A fixed API token is a plain
  * string; {@see CboxIdMachineToken} is the product's own Cbox ID machine token (cbox-billing ADR 0007),
  * which expires and is minted again.
  */
